@@ -4,7 +4,7 @@ import tkinter as tk
 import math
 import tkinter.ttk as ttk
 import tkinter.font as tkfont
-import ctypes,winreg,win32api,win32con,win32gui,os,playsound,pathlib,threading,math,subprocess
+import ctypes,winreg,win32api,win32con,win32gui,os,playsound3,pathlib,threading,math,subprocess
 from PIL import Image,ImageTk
 
 from pathlib import Path
@@ -76,6 +76,11 @@ YELLOWTEXTFG="#FFCC00"
 TITLEBAR_ACTIVE='#000000'
 TITLEBAR_INACTIVE='#2B2B2B'
 
+# 控件边框/背景颜色渐变时长（毫秒）——带 A 的动画版控件使用
+COLOR_ANIM_MS = 150
+
+
+
 
 
 if IsDarkMode() :
@@ -98,8 +103,9 @@ else:
     TEXTBG="#ffffff"
     REDTEXTFG="#c20000"
     BDCOLOR="#ADADAD"
-    FULLALPHA=0.2
-    HALFALPHA=0.1
+    FULLALPHA=0.1
+    HALFALPHA=0.05
+    def SetDarkTitleBar(a):pass
 
 
 #新的配色,word2019同款
@@ -372,12 +378,231 @@ def AlphaBlend(foreground_hex, background_hex,foreground_alpha=1.0):
     return "#{:02x}{:02x}{:02x}".format(out_r, out_g, out_b).upper()
 
 
+def _hex_to_rgb(hex_color):
+    """解析 #RGB / #RRGGBB；失败返回 (0,0,0)。"""
+    if hex_color is None:
+        return (0, 0, 0)
+    s = str(hex_color).strip().lower()
+    if s.startswith('#'):
+        s = s[1:]
+    if len(s) == 3:
+        s = ''.join(ch * 2 for ch in s)
+    if len(s) >= 6:
+        try:
+            return (int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
+        except ValueError:
+            pass
+    named = {
+        'white': (255, 255, 255), 'black': (0, 0, 0),
+        'gray': (128, 128, 128), 'grey': (128, 128, 128),
+        'systembuttonface': (240, 240, 240),
+    }
+    return named.get(s, (0, 0, 0))
+
+
+def _rgb_to_hex(r, g, b):
+    r = max(0, min(255, int(round(r))))
+    g = max(0, min(255, int(round(g))))
+    b = max(0, min(255, int(round(b))))
+    return '#{:02x}{:02x}{:02x}'.format(r, g, b)
+
+
+def _colors_equal(a, b):
+    return _hex_to_rgb(a) == _hex_to_rgb(b)
+
+
+def AnimateColor(widget, target_color, option='bg', duration_ms=None, host=None, state_attr=None, on_step=None):
+    """
+    独立颜色渐变：读取 widget 当前 option 颜色，在 duration_ms 毫秒内线性过渡到 target_color。
+    目标变化时从「当前已显示的颜色」重新开始（悬停/按下/移出/失焦均有动画）。
+    不修改控件结构，仅改颜色属性。
+    on_step(color): 每帧可选回调（用于 lift 边框等，避免被背景盖住）。
+    """
+    if widget is None:
+        return
+    if duration_ms is None:
+        duration_ms = COLOR_ANIM_MS
+    host = host if host is not None else widget
+    target = str(target_color)
+    if state_attr is None:
+        state_attr = '_laotaoui_anim_' + str(option)
+
+    prev = getattr(widget, state_attr, None)
+    if isinstance(prev, dict):
+        if prev.get('target') == target and prev.get('after_id') is not None:
+            return
+        aid = prev.get('after_id')
+        if aid is not None:
+            try:
+                (prev.get('host') or host).after_cancel(aid)
+            except Exception:
+                pass
+
+    try:
+        current = widget.cget(option)
+    except Exception:
+        try:
+            current = widget[option]
+        except Exception:
+            current = target
+
+    if _colors_equal(current, target):
+        try:
+            widget[option] = target
+        except Exception:
+            try:
+                widget.configure(**{option: target})
+            except Exception:
+                pass
+        if on_step:
+            try:
+                on_step(target)
+            except Exception:
+                pass
+        setattr(widget, state_attr, None)
+        return
+
+    sr, sg, sb = _hex_to_rgb(current)
+    tr, tg, tb = _hex_to_rgb(target)
+    interval = 16
+    steps = max(1, int(round(float(duration_ms) / float(interval))))
+    state = {'step': 0, 'after_id': None, 'target': target, 'host': host}
+
+    def _apply(color):
+        try:
+            widget[option] = color
+        except Exception:
+            try:
+                widget.configure(**{option: color})
+            except Exception:
+                return False
+        if on_step:
+            try:
+                on_step(color)
+            except Exception:
+                pass
+        return True
+
+    def tick():
+        state['step'] += 1
+        k = min(1.0, state['step'] / float(steps))
+        color = _rgb_to_hex(sr + (tr - sr) * k, sg + (tg - sg) * k, sb + (tb - sb) * k)
+        if not _apply(color):
+            setattr(widget, state_attr, None)
+            return
+        if k < 1.0:
+            try:
+                state['after_id'] = host.after(interval, tick)
+                setattr(widget, state_attr, state)
+            except Exception:
+                _apply(target)
+                setattr(widget, state_attr, None)
+        else:
+            _apply(target)
+            setattr(widget, state_attr, None)
+
+    tick()
+
+
+def AnimateColorMany(widgets, target_color, option='bg', duration_ms=None, host=None, state_attr=None, on_step=None):
+    """多个控件同步渐变到同一目标色；以第一个控件当前色为起点。"""
+    widgets = [w for w in (widgets or []) if w is not None]
+    if not widgets:
+        return
+    if duration_ms is None:
+        duration_ms = COLOR_ANIM_MS
+    if len(widgets) == 1 and host is None and on_step is None:
+        AnimateColor(widgets[0], target_color, option=option, duration_ms=duration_ms, state_attr=state_attr)
+        return
+
+    host = host if host is not None else widgets[0]
+    target = str(target_color)
+    if state_attr is None:
+        state_attr = '_laotaoui_anim_many_' + str(option)
+
+    prev = getattr(host, state_attr, None)
+    if isinstance(prev, dict):
+        if prev.get('target') == target and prev.get('after_id') is not None:
+            return
+        aid = prev.get('after_id')
+        if aid is not None:
+            try:
+                (prev.get('host') or host).after_cancel(aid)
+            except Exception:
+                pass
+
+    try:
+        current = widgets[0].cget(option)
+    except Exception:
+        try:
+            current = widgets[0][option]
+        except Exception:
+            current = target
+
+    if _colors_equal(current, target):
+        for w in widgets:
+            try:
+                w[option] = target
+            except Exception:
+                try:
+                    w.configure(**{option: target})
+                except Exception:
+                    pass
+        if on_step:
+            try:
+                on_step(target)
+            except Exception:
+                pass
+        setattr(host, state_attr, None)
+        return
+
+    sr, sg, sb = _hex_to_rgb(current)
+    tr, tg, tb = _hex_to_rgb(target)
+    interval = 16
+    steps = max(1, int(round(float(duration_ms) / float(interval))))
+    state = {'step': 0, 'after_id': None, 'target': target, 'host': host}
+
+    def _apply(color):
+        for w in widgets:
+            try:
+                w[option] = color
+            except Exception:
+                try:
+                    w.configure(**{option: color})
+                except Exception:
+                    pass
+        if on_step:
+            try:
+                on_step(color)
+            except Exception:
+                pass
+        return True
+
+    def tick():
+        state['step'] += 1
+        k = min(1.0, state['step'] / float(steps))
+        color = _rgb_to_hex(sr + (tr - sr) * k, sg + (tg - sg) * k, sb + (tb - sb) * k)
+        _apply(color)
+        if k < 1.0:
+            try:
+                state['after_id'] = host.after(interval, tick)
+                setattr(host, state_attr, state)
+            except Exception:
+                _apply(target)
+                setattr(host, state_attr, None)
+        else:
+            _apply(target)
+            setattr(host, state_attr, None)
+
+    tick()
+
+
 def PlaySystemSound(sound_name):
     try:
         registry_path = (fr"AppEvents\Schemes\Apps\.Default\{sound_name}\.Current" )
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER,registry_path) as key:
             sound_path, _ = winreg.QueryValueEx(key, "")
-        playsound.playsound(sound_path.replace('%SystemRoot%',os.environ["WINDIR"]),block=False)
+        playsound3.playsound3(sound_path.replace('%SystemRoot%',os.environ["WINDIR"]),block=False)
         return True
     except:
         return False
@@ -445,6 +670,79 @@ def SetBorder(widget, mode='pack', bd=1, focusbd=1, color=BDCOLOR, focuscolor=HI
             current_bd[0] = bd
             for b in (border_top, border_bottom, border_left, border_right):
                 b['bg'] = color
+            _update_borders()
+        else:
+            _hide_borders()
+
+    def _hide_borders():
+        if mode == 'pack':
+            for b in (border_top, border_bottom, border_left, border_right):
+                b.pack_forget()
+        else:
+            for b in (border_top, border_bottom, border_left, border_right):
+                b.place_forget()
+
+    # 创建边框 Frame
+    border_top    = tk.Frame(widget, height=bd, bg=color)
+    border_bottom = tk.Frame(widget, height=bd, bg=color)
+    border_left   = tk.Frame(widget, width=bd,  bg=color)
+    border_right  = tk.Frame(widget, width=bd,  bg=color)
+
+    # 初始状态
+    
+
+    # 关键/尺寸变化时重新定位（关键！）
+   # widget.bind('<Configure>', _update_borders, add='+')
+    widget.bind('<FocusIn>',  _focus_in,  add='+')
+    widget.bind('<FocusOut>', _focus_out, add='+')
+
+    
+    _focus_out()
+
+
+def ASetBorder(widget, mode='pack', bd=1, focusbd=1, color=BDCOLOR, focuscolor=HIGHLIGHT):
+    current_bd = [bd]          # 用列表方便闭包修改
+
+    def _update_borders(event=None):
+        if current_bd[0] <= 0:
+            return
+        widget.update()
+        if mode == 'pack':
+            border_top.pack(fill='x', anchor='n', side='top')
+            border_bottom.pack(fill='x', anchor='s', side='bottom')
+            border_left.pack(fill='y', anchor='w', side='left')
+            border_right.pack(fill='y', anchor='e', side='right')
+        elif mode == 'place':
+            # 强制用绝对坐标，避免相对定位失效
+            w = widget.winfo_width()
+            h = widget.winfo_height()
+            d = current_bd[0]
+            if w <= 1 or h <= 1:          # 尺寸尚未真正确定时先跳过
+                return
+            # 顶/底铺满宽度，左/右不重叠（避免角点变粗）
+            border_top.place(x=0, y=0, width=w, height=d)
+            border_bottom.place(x=0, y=h-d, width=w, height=d)
+            border_left.place(x=0, y=d, width=d, height=h-d)
+            border_right.place(x=w-d, y=d, width=d, height=h-d)
+
+    def _focus_in(event=None):
+        if focusbd != 0:
+            current_bd[0] = focusbd
+            AnimateColorMany(
+                (border_top, border_bottom, border_left, border_right),
+                focuscolor, host=widget,
+            )
+            _update_borders()
+        else:
+            _hide_borders()
+
+    def _focus_out(event=None):
+        if bd != 0:
+            current_bd[0] = bd
+            AnimateColorMany(
+                (border_top, border_bottom, border_left, border_right),
+                color, host=widget,
+            )
             _update_borders()
         else:
             _hide_borders()
@@ -1231,6 +1529,344 @@ class DButton(tk.Label):
             self._on_space_release(event)
 
 
+
+class DAButton(tk.Label):
+    """
+    深色模式自定义按钮控件（基于 Label + 四边 Frame 边框实现）
+
+    完全兼容原有接口，带动画的 DButton 变体（DAButton）。
+    支持：
+        - default: 'normal' / 'active'（激活时显示加粗高亮边框）
+        - state:   'normal' / 'disabled'
+        - command: 点击/空格/回车（仅 active 时）触发
+        - 鼠标悬停、按下、焦点高亮、键盘空格/回车/Escape 行为
+        - 动态边框宽度与颜色
+    """
+
+    def __init__(self, master, command=None, text='', default='normal',
+                 bg=WIDGETBG, fg=TEXTFG, justify='center',
+                 anchor='center', state='normal', takefocus=True,
+                 **kw):
+        super().__init__(master, **kw)
+
+        # ---------- 基础属性 ----------
+        self.command = command
+        self.bg = bg
+        self.fg = fg
+        self._default = default
+        self._state = state
+        self._takefocus = takefocus          # 用户期望的 takefocus 值
+
+        # 初始化 Label 外观
+        self['fg'] = fg
+        self['bg'] = bg
+        self['text'] = text
+        self['anchor'] = anchor
+        self['justify'] = justify
+        self['takefocus'] = False if state == 'disabled' else takefocus
+        self['bd'] = 0
+        self['relief'] = 'flat'
+        self.pack_propagate(False)
+
+        # ---------- 四边边框 Frame ----------
+        self._border_top = tk.Frame(self, bg=BDCOLOR, height=1)
+        self._border_bottom = tk.Frame(self, bg=BDCOLOR, height=1)
+        self._border_left = tk.Frame(self, bg=BDCOLOR, width=1)
+        self._border_right = tk.Frame(self, bg=BDCOLOR, width=1)
+
+        self._border_top.pack(fill='x', side='top')
+        self._border_bottom.pack(fill='x', side='bottom')
+        self._border_left.pack(fill='y', side='left')
+        self._border_right.pack(fill='y', side='right')
+
+        # ---------- 内部状态 ----------
+        self._key_pressed = False           # 空格键是否正在按下
+        self._pressed_inside = False        # 鼠标是否在按钮内按下
+        self._hover = False                 # 鼠标是否悬停
+        self._current_bd = 1                # 当前边框宽度
+
+        # 初始化外观与事件绑定
+        self.default_change(self._default)
+        self._bind_events()
+        self.refresh_button_look()
+        self.bind_default_active()
+
+    # ==================================================================
+    # 公共接口（保持与旧版完全兼容）
+    # ==================================================================
+
+    def bind_default_active(self):
+        """绑定顶级窗口的 Return 键，使 active 按钮响应回车"""
+        try:
+            top = self.winfo_toplevel()
+            self.bind_id_return = top.bind('<Return>', self._on_return_press, add='+')
+            self.bind_id_return_release = top.bind('<KeyRelease-Return>', self._on_return_release, add='+')
+            return True
+        except Exception:
+            return False
+
+    def unbind_default_active(self):
+        """取消顶级窗口的 Return 键绑定"""
+        try:
+            top = self.winfo_toplevel()
+            top.unbind('<Return>', funcid=self.bind_id_return)
+            top.unbind('<KeyRelease-Return>', funcid=self.bind_id_return_release)
+            return True
+        except Exception:
+            return False
+
+    def __setitem__(self, key, value):
+        if key == 'default':
+            self.default = 'normal' if self.state == 'disabled' else value
+        elif key == 'state':
+            self.state = value
+        elif key == 'command':
+            self.command = value
+        elif key == 'takefocus':
+            self._takefocus = value
+            super().__setitem__('takefocus', False if self.state == 'disabled' else value)
+        else:
+            super().__setitem__(key, value)
+
+    def configure(self, cnf=None, **kw):
+        if 'default' in kw:
+            self.default = kw.pop('default')
+        if 'state' in kw:
+            self.state = kw.pop('state')
+        if 'bg' in kw:
+            self.bg = kw['bg']
+        if 'fg' in kw:
+            self.fg = kw['fg']
+        if 'command' in kw:
+            self.command = kw.pop('command')
+        if 'takefocus' in kw:
+            self._takefocus = kw.pop('takefocus')
+            kw['takefocus'] = False if self.state == 'disabled' else self._takefocus
+
+        if kw or cnf:
+            return super().configure(cnf, **kw)
+
+
+
+    config = configure
+
+    # ---------- 属性：default ----------
+    @property
+    def default(self):
+        return self._default
+
+    @default.setter
+    def default(self, value):
+        if self._default != value:
+            self._default = value
+            self.default_change(value)
+
+    def default_change(self, value):
+        """default 属性变化时刷新外观"""
+        self.refresh_button_look()
+
+    # ---------- 属性：state ----------
+    @property
+    def state(self):
+        return self._state
+
+    @state.setter
+    def state(self, value):
+        if self._state != value:
+            self._state = value
+            self.state_change(value)
+
+    def state_change(self, value):
+        """state 属性变化时刷新外观，并同步 takefocus"""
+        if value == 'disabled':
+            super().__setitem__('takefocus', False)
+        else:
+            super().__setitem__('takefocus', self._takefocus)
+        self.refresh_button_look()
+
+    # ==================================================================
+    # 外观刷新（核心逻辑）
+    # ==================================================================
+
+    def refresh_button_look(self, event=None):
+        """
+        统一刷新按钮背景色与边框颜色/宽度。
+        优先级（从高到低）：
+            1. disabled
+            2. 按下状态（鼠标在内部或空格键）
+            3. 悬停 / 焦点
+            4. default == 'active' 时的加粗边框
+        """
+        bg = self.bg
+        bd = 1
+        border_color = BDCOLOR
+
+        # 焦点高亮
+        if self.focus_get() == self:
+            border_color = HIGHLIGHT
+
+        # 1. 悬停（未按下）
+        if self._hover and not (self._pressed_inside or self._key_pressed):
+            bg = AlphaBlend(HIGHLIGHT, self.bg, HALFALPHA)
+            border_color = HIGHLIGHT
+
+        # 2. 按下（鼠标在按钮内或空格键）
+        if (self._pressed_inside and self._hover) or self._key_pressed:
+            bg = AlphaBlend(HIGHLIGHT, self.bg, FULLALPHA)
+            border_color = HIGHLIGHT
+
+        # 3. 鼠标按下后移出按钮
+        elif self._pressed_inside and not self._hover:
+            bg = AlphaBlend(HIGHLIGHT, self.bg, HALFALPHA)
+            border_color = HIGHLIGHT
+
+        # 4. default == 'active' 且非悬停时加粗边框
+        elif self.default == 'active' and not self._hover:
+            bd = 2
+            border_color = HIGHLIGHT
+
+        # 5. 禁用状态（最高优先级）
+        if self.state == 'disabled':
+            bg = AlphaBlend(DISABLED, WIDGETBG, foreground_alpha=0.5)
+            border_color = BDCOLOR
+            bd = 1
+
+        self._current_bd = bd
+
+        def _keep_borders_on_top(color=None):
+            # 背景每帧重绘会盖住子控件，需持续把边框抬到上层并保持厚度
+            try:
+                self._update_border_size()
+            except Exception:
+                pass
+
+        # 背景与边框：从当前显示色渐变到目标色（悬停/按下/移出/失焦）
+        AnimateColor(self, bg, option='bg', host=self, on_step=_keep_borders_on_top)
+        AnimateColorMany(
+            (self._border_top, self._border_bottom, self._border_left, self._border_right),
+            border_color, host=self, on_step=_keep_borders_on_top,
+        )
+        _keep_borders_on_top()
+
+    def _update_border_size(self, w=None, h=None):
+        """根据当前 _current_bd 更新四边 Frame 的尺寸"""
+        if w is None:
+            w = self.winfo_width()
+        if h is None:
+            h = self.winfo_height()
+        if w <= 1 or h <= 1:
+            return
+
+        bd = max(1, int(self._current_bd or 1))
+        for border in (self._border_top, self._border_bottom, self._border_left, self._border_right):
+            try:
+                border.pack_propagate(False)
+            except Exception:
+                pass
+        self._border_top.config(height=bd)
+        self._border_bottom.config(height=bd)
+        self._border_left.config(width=bd)
+        self._border_right.config(width=bd)
+
+        # 确保边框始终在最上层（背景渐变重绘后会被盖住）
+        self._border_top.lift()
+        self._border_bottom.lift()
+        self._border_left.lift()
+        self._border_right.lift()
+
+    def _on_resize(self, event):
+        """窗口尺寸变化时同步边框尺寸"""
+        self._update_border_size(event.width, event.height)
+
+    # ==================================================================
+    # 事件绑定与处理
+    # ==================================================================
+
+    def _bind_events(self):
+        """统一绑定所有交互事件"""
+        self.bind('<Enter>', self._on_enter, add='+')
+        self.bind('<Leave>', self._on_leave, add='+')
+        self.bind('<KeyPress-space>', self._on_space_press, add='+')
+        self.bind('<KeyRelease-space>', self._on_space_release, add='+')
+        self.bind('<Tab>', self._on_space_release_esc, add='+')
+        self.bind('<FocusIn>', self.refresh_button_look, add='+')
+        self.bind('<FocusOut>', self.refresh_button_look, add='+')
+        self.bind('<FocusOut>', self._on_space_release, add='+')
+        self.bind('<Escape>', self._on_space_release_esc, add='+')
+        self.bind('<Configure>', self._on_resize)
+
+        # 鼠标按下 / 释放
+        self.bind('<Button-1>', self._on_mouse_press, add='+')
+        self.bind('<Button-1>', lambda e: self.focus_set(), add='+')
+        self.bind('<ButtonRelease-1>', self._on_mouse_release)
+
+    # ---------- 鼠标事件 ----------
+    def _on_enter(self, event):
+        if self.state != 'disabled':
+            self._hover = True
+            self.refresh_button_look()
+
+    def _on_leave(self, event):
+        if self.state != 'disabled':
+            self._hover = False
+            self.refresh_button_look()
+
+    def _on_mouse_press(self, event):
+        if self.state != 'disabled':
+            self._pressed_inside = True
+            self.focus()
+            self.refresh_button_look()
+
+    def _on_mouse_release(self, event):
+        if self.state != 'disabled':
+            x, y = event.widget.winfo_pointerxy()
+            widget = event.widget.winfo_containing(x, y)
+
+            was_pressed = self._pressed_inside
+            self._pressed_inside = False
+            self.refresh_button_look()
+
+            if was_pressed and widget == self and self.command is not None:
+                self.command()
+
+    # ---------- 键盘空格 / Escape / Tab ----------
+    def _on_space_press(self, event):
+        if self.state != 'disabled':
+            self._key_pressed = True
+            self.refresh_button_look()
+
+    def _on_space_release(self, event, focusout=False):
+        if self.state != 'disabled':
+            if self._key_pressed or focusout:
+                self._key_pressed = False
+
+                x, y = event.widget.winfo_pointerxy()
+                widget = event.widget.winfo_containing(x, y)
+                if widget != self:
+                    self._hover = False
+
+                if focusout:
+                    self._pressed_inside = False
+
+                self.refresh_button_look()
+
+                if self.command and not focusout:
+                    self.command()
+
+    def _on_space_release_esc(self, event):
+        """Tab / Escape 时强制释放按下状态（不触发 command）"""
+        self._on_space_release(event, focusout=True)
+
+    # ---------- 回车键（仅 default=='active' 时响应） ----------
+    def _on_return_press(self, event):
+        if self.default == 'active':
+            self._on_space_press(event)
+
+    def _on_return_release(self, event):
+        if self.default == 'active':
+            self._on_space_release(event)
+
+
 class DCheckbutton(tk.Frame):
     """
     高仿 ttk.Checkbutton (深色扁平风格) 的三态自定义控件
@@ -1465,6 +2101,293 @@ class DCheckbutton(tk.Frame):
         self.invoke()
 
 
+
+class DACheckbutton(tk.Frame):
+    """
+    高仿 ttk.Checkbutton (深色扁平风格) 的三态自定义控件
+    variable 值: 0=未选, 1=选中, 2=部分选中(树状图)
+    """
+    def __init__(self, master=None, text="", variable=None, 
+                 command=None, state="normal", takefocus=True, **kwargs):
+        # 提取属于 Frame 的 kwargs，强制背景色为 WINDOWBG
+        frame_kwargs = {k: v for k, v in kwargs.items() 
+                        if k in ('padx', 'pady')}
+        frame_kwargs['bg'] = WINDOWBG
+        super().__init__(master, **frame_kwargs)
+        
+        # 核心变量与回调 (默认使用 IntVar 以支持 0, 1, 2 三态)
+        self._variable = variable if variable is not None else tk.IntVar(value=0)
+        self._command = command
+        self._text = text
+        self._state = state  # 'normal' 或 'disabled'
+        self._takefocus = takefocus
+        # 直接调用父类 configure 避免 __setitem__ 死循环报错
+        super().configure(takefocus=False if state == 'disabled' else takefocus)
+        
+        self._hover = False
+        self._pressed_inside = False # 记录鼠标是否在控件内按下
+        self._indicator_border_color = BDCOLOR
+        self._indicator_border_target = BDCOLOR
+
+        # 监听变量变化，以便外部修改 variable 时控件能同步更新
+        self._variable.trace_add("write", self._on_var_change)
+
+        # --- 绘制指示器 ---
+        self._indicator_size = 13
+        self._canvas = tk.Canvas(self, width=self._indicator_size, 
+                                 height=self._indicator_size, 
+                                 highlightthickness=0, bd=0, bg=WINDOWBG)
+        self._canvas.pack(side='left', padx=(0, 6), pady=2)
+
+        # --- 绘制文本 ---
+        self._label = tk.Label(self, text=self._text, anchor='w', 
+                               bg=WINDOWBG, fg=TEXTFG)
+        self._label.pack(side='left', fill='y')
+
+        # --- 绑定事件 ---
+        for widget in (self, self._canvas, self._label):
+            widget.bind("<Enter>", self._on_enter)
+            widget.bind("<Leave>", self._on_leave)
+            widget.bind("<Button-1>", self._on_press)
+            widget.bind("<ButtonRelease-1>", self._on_release)
+
+
+        # 首次绘制
+        self.refresh_look()
+
+    def _on_var_change(self, *args):
+        """外部变量改变时触发重绘"""
+        self.refresh_look()
+
+    def _on_enter(self, event):
+        if self._state != "disabled":
+            self._hover = True
+            self.refresh_look()
+
+    def _on_leave(self, event):
+        if self._state != "disabled":
+            self._hover = False
+            self.refresh_look()
+
+    def _on_press(self, event):
+        if self._state != "disabled":
+            self._pressed_inside = True
+            self.focus_set()
+            self.refresh_look()
+
+    def _on_release(self, event):
+        if self._state != "disabled":
+            # 判断释放时鼠标是否仍在控件内
+            x, y = event.widget.winfo_pointerxy()
+            target_widget = event.widget.winfo_containing(x, y)
+            is_inside = target_widget in (self, self._canvas, self._label)
+            
+            # 如果按下且在内部释放，则触发选中逻辑
+            if self._pressed_inside and is_inside:
+                current_val = self._variable.get()
+                self._variable.set(0 if current_val == 1 else 1)
+                if self._command:
+                    self._command()
+
+            # 释放后重置按下状态，并根据是否还在内部更新 hover
+            self._pressed_inside = False
+            self._hover = is_inside
+            self.refresh_look()
+
+
+    def _animate_indicator_border(self, target_color):
+        """指示器描边：从当前色渐变到目标色。"""
+        target = str(target_color)
+        if getattr(self, '_indicator_border_target', None) == target and _colors_equal(
+            getattr(self, '_indicator_border_color', target), target
+        ):
+            return
+        self._indicator_border_target = target
+        prev = getattr(self, '_laotaoui_outline_anim', None)
+        if isinstance(prev, dict) and prev.get('after_id') is not None:
+            try:
+                self.after_cancel(prev['after_id'])
+            except Exception:
+                pass
+        start = str(getattr(self, '_indicator_border_color', target) or target)
+        if _colors_equal(start, target):
+            self._indicator_border_color = target
+            return
+        sr, sg, sb = _hex_to_rgb(start)
+        tr, tg, tb = _hex_to_rgb(target)
+        interval = 16
+        steps = max(1, int(round(float(COLOR_ANIM_MS) / float(interval))))
+        state = {'step': 0, 'after_id': None, 'target': target}
+
+        def tick():
+            state['step'] += 1
+            k = min(1.0, state['step'] / float(steps))
+            color = _rgb_to_hex(sr + (tr - sr) * k, sg + (tg - sg) * k, sb + (tb - sb) * k)
+            self._indicator_border_color = color
+            try:
+                self.refresh_look(_from_anim=True)
+            except Exception:
+                pass
+            if k < 1.0:
+                try:
+                    state['after_id'] = self.after(interval, tick)
+                    self._laotaoui_outline_anim = state
+                except Exception:
+                    self._indicator_border_color = target
+                    self._laotaoui_outline_anim = None
+            else:
+                self._indicator_border_color = target
+                self._laotaoui_outline_anim = None
+
+        tick()
+
+    def refresh_look(self, _from_anim=False):
+        """统一外观刷新函数，严格参照 DButton 逻辑"""
+        self._canvas.delete("all")
+        
+        val = self._variable.get()
+        is_disabled = self._state == "disabled"
+        
+        # 默认基础色
+        indicator_bg = TEXTBG
+        indicator_border = BDCOLOR
+        text_color = TEXTFG
+        check_mark_color = TEXTFG
+
+        # 1. 禁用状态 (最高优先级覆盖)
+        if is_disabled:
+            indicator_bg = AlphaBlend(DISABLED, TEXTBG, 0.2)
+            indicator_border = DISABLED
+            text_color = DISABLED
+            check_mark_color = DISABLED
+        else:
+            # 2. 基础 hover 状态 (未按下鼠标)
+            if self._hover and not self._pressed_inside:
+                indicator_bg = AlphaBlend(HIGHLIGHT, TEXTBG, HALFALPHA)
+                indicator_border = HIGHLIGHT
+                # 保持文本颜色不变
+                text_color = TEXTFG
+
+            # 3. 激活/按下状态 (鼠标在内部按下)
+            if self._pressed_inside and self._hover:
+                indicator_border = HIGHLIGHT
+                indicator_bg = AlphaBlend(HIGHLIGHT, TEXTBG, FULLALPHA)
+                # 勾选标记颜色在按下时保持不变
+                check_mark_color = TEXTFG
+                text_color = TEXTFG
+
+            # 4. 特殊状态：鼠标在内部按下后，移到了按钮外部
+            elif self._pressed_inside and not self._hover:
+                indicator_bg = AlphaBlend(HIGHLIGHT, TEXTBG, HALFALPHA)
+                indicator_border = HIGHLIGHT
+                text_color = TEXTFG
+
+        # 更新文本颜色
+        self._label.config(fg=text_color)
+
+        if not _from_anim:
+            self._animate_indicator_border(indicator_border)
+        draw_border = getattr(self, '_indicator_border_color', indicator_border)
+
+        size = self._indicator_size
+
+        # 绘制纯扁平矩形方框
+        self._canvas.create_rectangle(
+            0, 0, size - 1, size - 1, 
+            fill=indicator_bg, 
+            outline=draw_border, 
+            width=1
+        )
+        
+        # 绘制内部标记
+        if val == 1:
+            # 状态 1：实心勾选标记 (拐点够直)
+            self._canvas.create_line(
+                2.5, size / 2.0 + 0.5, 
+                size / 2.0 - 1.5, size - 3, 
+                size - 2.5, 2.5, 
+                fill=check_mark_color, 
+                width=2.0, 
+                capstyle=tk.BUTT, 
+                joinstyle=tk.BEVEL
+            )
+        elif val == 2:
+            # 状态 2：部分选中(树状图)，框内实心正方形
+            pad = 3 # 内部正方形距边框的间距
+            self._canvas.create_rectangle(
+                pad, pad, size - 1 - pad, size - 1 - pad, 
+                fill=check_mark_color, 
+                outline=check_mark_color, 
+                width=1
+            )
+
+
+
+    # ------------------- 对外接口 -------------------
+    def configure(self, *args, **kwargs):
+        # 兼容 Tkinter 底层通过位置参数传值的调用方式 (如 self['key'] = value)
+        if args and isinstance(args[0], dict):
+            for key, value in args[0].items():
+                kwargs[key] = value
+            args = ()
+        elif len(args) % 2 == 0 and args: # 键值对形式
+            for i in range(0, len(args), 2):
+                kwargs[args[i]] = args[i+1]
+            args = ()
+        elif len(args) == 1 and not kwargs: # 查询单个键
+            return super().configure(args[0])
+
+        if 'text' in kwargs:
+            self._text = kwargs.pop('text')
+            self._label.config(text=self._text)
+        if 'state' in kwargs:
+            self._state = kwargs.pop('state')
+            super().configure(takefocus=False if self._state == 'disabled' else self._takefocus)
+            self.refresh_look()
+        if 'command' in kwargs:
+            self._command = kwargs.pop('command')
+        if 'variable' in kwargs:
+            # 取消旧变量监听
+            self._variable.trace_remove("write", self._variable.trace_info()[0][0])
+            self._variable = kwargs.pop('variable')
+            self._variable.trace_add("write", self._on_var_change)
+            self.refresh_look()
+        if 'takefocus' in kwargs:
+            self._takefocus = kwargs.pop('takefocus')
+            super().configure(takefocus=False if self._state == 'disabled' else self._takefocus)
+            
+        # 剩余参数丢给父类
+        super().configure(*args, **kwargs)
+
+    config = configure
+
+    def cget(self, key):
+        if key == 'text': return self._text
+        if key == 'state': return self._state
+        if key == 'variable': return self._variable
+        return super().cget(key)
+
+    def invoke(self):
+        """模拟点击操作，仅在 0 和 1 之间切换"""
+        current_val = self._variable.get()
+        self._variable.set(0 if current_val == 1 else 1)
+        if self._command:
+            self._command()
+        self.refresh_look()
+
+    def select(self):
+        """程序设定为选中状态 (1)"""
+        self._variable.set(1)
+
+    def deselect(self):
+        """程序设定为未选状态 (0)"""
+        self._variable.set(0)
+
+    def toggle(self):
+        """在 0 和 1 之间切换"""
+        self.invoke()
+
+
 class DAlphaButton(tk.Label):
     def __init__(self, master,command=None,text='',default='normal',bg=WINDOWBG,fg=TEXTFG,justify='center',anchor='center',state='normal', **kw):
         super().__init__(master,**kw)
@@ -1539,7 +2462,7 @@ class DAlphaButton(tk.Label):
         if 'fg' in kw:
             self.fg=kw['fg']
         if 'command' in kw:
-            self.command=kw['command']
+            self.command=kw.pop('command')
 
         if kw or cnf:
             return super().configure(cnf, **kw)
@@ -1872,493 +2795,6 @@ class DToastButton(tk.Label):
         self.bind("<Button-1>",lambda _:self.focus_set(),add='+')
         self.bind("<ButtonRelease-1>", handle_release)
 
-
-'''
-
-class DEntry(tk.Entry):
-
-    def __init__(self, master,bd=1,relief='solid',bg=TEXTBG,fg=TEXTFG,insertbackground=HIGHLIGHT,
-                 insertontime=500,insertofftime=500,insertwidth=2,font='TkDefaultFont',
-                 disabledforeground=TEXTFG,disabledbackground=AlphaBlend(DISABLED,TEXTBG,foreground_alpha=0.4),
-                 readonlybackground=TEXTBG,selectbackground=AlphaBlend(TEXTBG,HIGHLIGHT,0.3),selectforeground=TEXTFG,**kw):
-        super().__init__(master,**kw)
-
-        self.config(bd=bd,relief=relief,bg=bg,fg=fg,insertbackground=insertbackground,insertontime=insertontime,
-                    font=font,insertwidth=insertwidth,insertofftime=insertofftime,
-                    disabledforeground=disabledforeground,disabledbackground=disabledbackground,
-                    readonlybackground=readonlybackground,selectbackground=selectbackground,selectforeground=selectforeground,
-                    **kw)
-    def __setitem__(self, key, value):
-        super().__setitem__(key, value)
-
-    def configure(self, cnf=None, **kw):
-        if kw or cnf:
-            return super().configure(cnf, **kw)
-
-    config = configure
-
-class DSpinbox(tk.Frame):
-    def __init__(self, master,int_only=True,increment=1,from_=-float('inf'),to=float('inf') , **kw):
-        spinbox_keys = ['width', 'font', 'fg', 'bg', 'justify', 'textvariable', 'insertbackground','increment',
-                        'from_','to','state']
-        spinbox_kwargs = {k: kw.pop(k) for k in list(kw.keys()) if k in spinbox_keys}
-
-        super().__init__(master,**kw)
-        self['bd']=1
-        self['bg']=WINDOWBG
-        self['highlightthickness']=0
-        self['relief']='solid'
-
-        self.master=master
-        self.int_only=int_only
-
-        # ✅ increment 类型自适应
-        self.increment = int(increment) if int_only else float(increment)
-
-        self.from_=from_
-        self.to=to
-
-        self.Entry=DEntry(self,)
-        self.Entry.config(bd=0,relief='solid',bg=TEXTBG,fg=TEXTFG,
-                          insertbackground=HIGHLIGHT,insertontime=500,
-                          insertofftime=500,insertwidth=2,font='TkDefaultFont',)
-        self.Entry.config(**spinbox_kwargs)
-
-        self.Entry.bind("<MouseWheel>",self.mousewheel)
-
-        vcmd = (self.register(self.on_validate), '%P')
-        invcmd = (self.register(self.on_invalid))
-        self.Entry.config(validate="key", validatecommand=vcmd, invalidcommand=invcmd)
-
-        self.Entry.bind('<Up>',self.up_number)
-        self.Entry.bind('<Down>',self.down_number)
-
-        self.Frame_DButton=tk.Frame(self,bd=0,bg=TEXTBG,)
-        self.Frame_DButton.pack(side='right',fill='both',expand=1,)
-        self.Entry.pack(side='left',expand=True,fill='both')
-
-        self.DButton_up=DButton(self.Frame_DButton,  text='+',command=self.up_number,width=2)
-        self.DButton_up.pack(side='left',fill='both',expand=True,padx=2,pady=2)
-        #self.DButton_up.place(x=2,y=2,width=20,height=self.Frame_DButton.winfo_reqheight()/2 - 3)
-
-        self.DButton_down=DButton(self.Frame_DButton, text='-', command=self.down_number,width=2)
-        self.DButton_down.pack(side='right',fill='both',expand=True,padx=2,pady=2)
-        #self.DButton_down.place(x=2,y=self.Frame_DButton.winfo_reqheight()/2+3,width=20,height=self.Frame_DButton.winfo_reqheight()/2 - 3)
-
-        
-        self.Frame_DButton.bind('<Up>',self.up_number)
-        self.Frame_DButton.bind('<Down>',self.down_number)
-        self.DButton_up.bind('<Up>',self.up_number)
-        self.DButton_up.bind('<Down>',self.down_number)
-        self.DButton_down.bind('<Up>',self.up_number)
-        self.DButton_down.bind('<Down>',self.down_number)
-
-        # ===== 新增：记录最近一次合法值 =====
-        self._last_valid_value = self.Entry.get()
-
-        widgets = (
-            self,
-            self.Entry,
-            self.Frame_DButton,
-            self.DButton_up,
-            self.DButton_down,
-        )
-
-        for w in widgets:
-            w.bind('<FocusIn>', self._focus_in, add='+')
-            w.bind('<FocusOut>', self._focus_out, add='+')
-
-    # ========= 整数验证 =========
-    def _is_valid_int(self, s):
-        if s == '':
-            return True
-        if s == '-':
-            return True
-        if s.startswith('-'):
-            return s[1:].isdigit()
-        return s.isdigit()
-
-    # ========= 浮点验证 =========
-    def _is_valid_float(self, s):
-        if s in ('', '-', '.', '-.'):
-            return True
-
-        if s.count('.') > 1:
-            return False
-
-        if '-' in s[1:]:
-            return False
-
-        try:
-            float(s)
-            return True
-        except:
-            return False
-
-    # ===== 新增 =====
-    def _focus_in(self, event=None):
-        text = self.Entry.get()
-
-        try:
-            if text == '':
-                self._last_valid_value = ''
-                return
-
-            if self.int_only:
-                value = int(text)
-            else:
-                value = float(text)
-
-            if self.from_ <= value <= self.to:
-                self._last_valid_value = text
-
-        except:
-            pass
-
-    # ===== 新增 =====
-    def _focus_out(self, event=None):
-        self.after_idle(self._check_focus_leave)
-
-    # ===== 新增 =====
-    def _check_focus_leave(self):
-        focus_widget = self.focus_get()
-
-        # 焦点仍然在 DSpinbox 内部
-        if focus_widget is not None:
-            w = focus_widget
-            while w is not None:
-                if w is self:
-                    return
-                w = w.master
-
-        text = self.Entry.get()
-
-        # ===== 空字符串允许 =====
-        if text == '':
-            self._last_valid_value = ''
-            return
-
-        try:
-            if self.int_only:
-                value = int(text)
-            else:
-                value = float(text)
-
-            if not (self.from_ <= value <= self.to):
-                raise ValueError
-
-            self._last_valid_value = text
-
-        except:
-            win32api.MessageBeep()
-
-            self.delete(0, 'end')
-            self.insert('end', self._last_valid_value)
-
-    def up_number(self,beep=True):
-        if getattr(self, '_state', 'normal') == 'disabled':
-            return
-
-        temp_number=self.Entry.get()
-
-        if temp_number in ('', '-', '.', '-.'):
-            new_value = str(self.from_)
-        else:
-            try:
-                num = float(temp_number) if not self.int_only else int(temp_number)
-                new_number = num + self.increment
-
-                if self.from_ <= new_number <= self.to:
-                    new_value = str(new_number)
-                else:
-                    new_value = str(self.to)
-                    if beep:
-                        win32api.MessageBeep()
-            except:
-                new_value = str(self.from_)
-
-        self.delete(0,'end')
-        self.insert('end',new_value)
-
-    def down_number(self,beep=True):
-        if getattr(self, '_state', 'normal') == 'disabled':
-            return
-
-        temp_number=self.Entry.get()
-
-        if temp_number in ('', '-', '.', '-.'):
-            new_value = str(self.from_)
-        else:
-            try:
-                num = float(temp_number) if not self.int_only else int(temp_number)
-                new_number = num - self.increment
-
-                if self.from_ <= new_number <= self.to:
-                    new_value = str(new_number)
-                else:
-                    new_value = str(self.from_)
-                    if beep:
-                        win32api.MessageBeep()
-            except:
-                new_value = str(self.from_)
-
-        self.delete(0,'end')
-        self.insert('end',new_value)
-
-    def __getattr__(self, name):
-        return getattr(self.Entry, name)
-
-    def insert(self, index, s):
-        s = str(s)
-        if self.int_only:
-            if self._is_valid_int(s):
-                self.Entry['validate']='none'
-                self.Entry.insert(index, s)
-                self.Entry['validate']='key'
-        else:
-            if self._is_valid_float(s):
-                self.Entry['validate']='none'
-                self.Entry.insert(index, s)
-                self.Entry['validate']='key'
-
-    def delete(self, first, last=None):
-        self.Entry['validate']='none'
-        self.Entry.delete(first, last)
-        self.Entry['validate']='key'
-
-    def on_validate(self,P):
-        if self.int_only:
-            return self._is_valid_int(P)
-        else:
-            return self._is_valid_float(P)
-
-    def on_invalid(self):
-        win32api.MessageBeep()
-
-    def mousewheel(self,event):
-        if getattr(self, '_state', 'normal') == 'disabled':
-            return
-
-        delta = event.delta if hasattr(event, 'delta') else 0
-
-        if delta>0:
-            for i in range(int(delta/120)):
-                self.up_number(beep=False)
-        elif delta<0:
-            for i in range(-int(delta/120)):
-                self.down_number(beep=False)
-
-class DCombobutton(tk.Frame):
-    def __init__(self, master ,values=[],close_list_command=None, **kw):
-        self._state = kw.pop('state', 'readonly')
-        combobox_keys = ['width', 'font', 'fg', 'bg', 'justify', 'textvariable', 'insertbackground',
-                         'invalidcommand','xscrollcommand','state']
-        combobox_kwargs = {k: kw.pop(k) for k in list(kw.keys()) if k in combobox_keys}
-        super().__init__(master,**kw)
-        self['bd']=1
-        self['relief']='solid'
-        self['bg']=TEXTBG
-        self.close_list_command = close_list_command   # ← 新增
-        self.values=values
-        self.Entry=DEntry(self,)
-        self.Entry.config(bd=0,)#state='readonly')
-        self.Entry.config(**combobox_kwargs)
-        self.DButton_show_list=DAlphaButton(self, text=' ∨ ', command=self.tell_show_list,bd=0,)
-        self.DButton_show_list.pack(side='right',fill='y',)
-        self.Entry.pack(side='left',expand=1,fill='both')
-        self.Entry.bind('<MouseWheel>',self.entry_mousewheel)
-        self.Entry.bind('<Up>',self.entry_up)
-        self.Entry.bind('<Down>',self.entry_down)
-        self.Entry.bind('<space>',self.tell_show_list_space)
-        self._apply_state()
-    def __setitem__(self, key, value):
-        if key == 'state':
-            self.state = value
-        elif key=='values':
-            self.values=value
-        else:
-            super().__setitem__(key, value)
-    @property
-    def state(self):
-        return self._state
-    @state.setter
-    def state(self, value):
-        if value not in ('normal', 'readonly', 'disabled'):
-            raise ValueError("state must be 'normal', 'readonly' or 'disabled'")
-        if self._state == value:
-            return
-        self._state = value
-        self._apply_state()
-    def _apply_state(self):
-        state = self._state
-        # Entry
-        self.Entry.config(state=state)
-        # Button
-        if state == 'disabled':
-            self.DButton_show_list.config(state='disabled')
-        else:
-            self.DButton_show_list.config(state='normal')
-        # 绑定控制
-        self.Entry.unbind('<Button-1>')
-        if state == 'readonly':
-            # readonly下点击输入框弹出下拉列表，并改变鼠标样式为箭头
-            self.Entry.bind('<Button-1>', self.tell_show_list)
-            self.Entry.config(cursor='arrow')
-        elif state == 'normal':
-            # normal下解绑点击弹出列表的事件，让输入框可以正常聚焦和输入，鼠标为文本选择样式
-            self.Entry.config(cursor='xterm')
-        elif state == 'disabled':
-            self.Entry.config(cursor='arrow')
-    def entry_up(self,event):
-        self.entry_mousewheel(None,keyboard_delta=120)
-
-    def entry_down(self,event):
-        self.entry_mousewheel(None,keyboard_delta=-120)
-
-    def entry_mousewheel(self, event, keyboard_delta=0):
-        if self._state == 'disabled':
-            return
-        if keyboard_delta != 0:
-            delta = keyboard_delta
-        else:
-            delta = event.delta
-
-        old_value = self.Entry.get()
-
-        if self.Entry.get() in self.values:
-            roll_line = int(delta / 120)
-            index_present_value = self.values.index(self.Entry.get())
-            index_new_value = index_present_value - roll_line
-            if index_new_value + 1 > len(self.values):
-                index_new_value = len(self.values) - 1
-            if index_new_value < 0:
-                index_new_value = 0
-            self.Entry['state'] = 'normal'
-            self.Entry.delete(0, 'end')
-            self.Entry.insert(0, self.values[index_new_value])
-            self.Entry['state'] = self._state
-        elif delta > 0 and self.values:
-            self.Entry['state'] = 'normal'
-            self.Entry.delete(0, 'end')
-            self.Entry.insert(0, self.values[-1])
-            self.Entry['state'] = self._state
-        elif delta < 0 and self.values:
-            self.Entry['state'] = 'normal'
-            self.Entry.delete(0, 'end')
-            self.Entry.insert(0, self.values[0])
-            self.Entry['state'] = self._state
-
-        # 值确实变化时触发
-        if self.close_list_command and self.Entry.get() != old_value:
-            self.close_list_command()
-
-    def configure(self, cnf=None, **kw):
-        if cnf is None:
-            cnf = {}
-        if 'state' in kw: 
-            self.state = kw.pop('state')
-        if 'values' in kw:
-            self.values = kw.pop('values')
-        if 'bg' in kw:
-            self.bg=kw['bg']
-            self.Entry.config(bg=kw['bg'])
-        if 'fg' in kw:
-            self.fg=kw['fg']
-            self.Entry.config(fg=kw['fg'])
-        return super().configure(cnf, **kw)
-    config = configure
-    def tell_show_list(self,event=None):
-        if self._state == 'disabled':
-            return
-        try:
-            if self.Toplevel_listwindow.winfo_class()=='Toplevel_listwindow':
-                self.close_window_animation()
-            else:
-                self.show_list()
-        except:
-            self.show_list()
-    def tell_show_list_space(self,event=None):
-        if self._state in ['normal','disabled']:
-            return
-        else:
-            self.tell_show_list()
-
-
-    def show_list(self):
-        def close_window_animation():
-            self.DButton_show_list.config(text=' ∨ ',)
-            self.Entry.focus()
-            self.Toplevel_listwindow.destroy()
-        self.close_window_animation=close_window_animation
-        def open_window_animation():
-            self.DButton_show_list.config(text=' ∧ ',) 
-            self.Toplevel_listwindow.geometry('%dx%d'%(self.winfo_width(),self.Toplevel_listwindow.winfo_reqheight()))
-        self.open_window_animation=open_window_animation
-        def close_Toplevel_listwindow(event=None):
-            x, y = self.winfo_pointerxy()
-            widget = self.winfo_containing(x, y)
-            if self._state=='readonly':
-                if  (widget not in [self.DButton_show_list,self.Entry] ) or (event and event.keysym=='Escape'):
-                    close_window_animation()
-            elif self._state=='normal':
-                if  widget != self.DButton_show_list or (event and event.keysym=='Escape'):
-                    close_window_animation()
-            else:
-                close_window_animation()
-        def close_Toplevel_listwindow_escape(event=None):
-            close_window_animation()
-        self.DButton_show_list.config(text=' ∧ ')
-        self.Toplevel_listwindow=tk.Toplevel(self,class_='Toplevel_listwindow')
-        self.Toplevel_listwindow.resizable(0,0)
-        self.Toplevel_listwindow.overrideredirect(True)
-        self.Toplevel_listwindow['bd']=0
-        self.Toplevel_listwindow["highlightthickness"]=0
-        self.Toplevel_listwindow['bg']=TEXTBG
-        self.Toplevel_listwindow.focus()
-        self.Toplevel_listwindow.attributes('-topmost',True)
-        self.Toplevel_listwindow.bind('<FocusOut>',close_Toplevel_listwindow)
-        self.Toplevel_listwindow.bind('<Escape>',close_Toplevel_listwindow_escape)
-        List_values=tk.Listbox(self.Toplevel_listwindow,bd=1,relief='solid',bg=TEXTBG,highlightthickness=0,fg=TEXTFG,
-                               activestyle='none',selectmode='browse',exportselection=0,selectbackground=AlphaBlend(HIGHLIGHT,TEXTBG,0.5),
-                               selectforeground=TEXTFG,height=len(self.values))
-        for value in self.values:
-            List_values.insert('end',str(value))
-        if self.Entry.get() in self.values:
-            try:
-                index = self.values.index(self.Entry.get())
-                List_values.selection_clear(0, tk.END)
-                List_values.selection_set(index)
-                List_values.see(index)
-                List_values.activate(index)
-            except:
-                pass
-        List_values.pack(fill='both',expand=True)
-        List_values.update()
-        List_values.focus()
-        def update_text_entry(event=None):
-            selected_indices = List_values.curselection()
-            if selected_indices:
-                old_value = self.Entry.get()
-                new_value = List_values.get(selected_indices[0])
-                self.Entry['state'] = 'normal'
-                self.Entry.delete(0, 'end')
-                self.Entry.insert(0, new_value)
-                self.Entry['state'] = self._state
-                close_Toplevel_listwindow()
-                # 列表关闭且新值与关闭前不同才触发
-                if self.close_list_command and new_value != old_value:
-                    self.close_list_command()
-        self.Toplevel_listwindow.bind('<space>',update_text_entry)
-        List_values.bind('<ButtonRelease-1>',update_text_entry)
-        List_values.bind('<Return>',update_text_entry)
-        self.Toplevel_listwindow.geometry('%dx0+%d+%d'%(self.winfo_width(),self.winfo_rootx(),self.winfo_rooty()+self.winfo_height()))
-        open_window_animation()
-        self.Toplevel_listwindow.wait_window(self.Toplevel_listwindow)
-    def __getattr__(self, name):
-        return getattr(self.Entry, name)
-
-
-'''
 
 
 
@@ -2819,6 +3255,335 @@ class DCombobutton(tk.Frame):
         return getattr(self.Entry, name)
 
 #自己的边框
+
+class DACombobutton(tk.Frame):
+    def __init__(self, master, values=[], close_list_command=None, **kw):
+        self._state = kw.pop('state', 'readonly')
+        combobox_keys = ['width', 'font', 'fg', 'bg', 'justify', 'textvariable',
+                         'insertbackground', 'invalidcommand', 'xscrollcommand', 'state']
+        combobox_kwargs = {k: kw.pop(k) for k in list(kw.keys()) if k in combobox_keys}
+
+        super().__init__(master, **kw)
+
+        # 自身边框强制 0
+        self['bd'] = 0
+        self['relief'] = 'flat'
+        self['highlightthickness'] = 0
+        self['bg'] = TEXTBG
+
+        self.close_list_command = close_list_command
+        self.values = list(values)
+        self._current_bd = 1
+        self._border_color = BDCOLOR
+        self._focus = False
+
+        # 四个边框
+        self._border_top = tk.Frame(self, bg=BDCOLOR, height=1)
+        self._border_bottom = tk.Frame(self, bg=BDCOLOR, height=1)
+        self._border_left = tk.Frame(self, bg=BDCOLOR, width=1)
+        self._border_right = tk.Frame(self, bg=BDCOLOR, width=1)
+
+        self._border_top.pack(fill='x', side='top')
+        self._border_bottom.pack(fill='x', side='bottom')
+        self._border_left.pack(fill='y', side='left')
+        self._border_right.pack(fill='y', side='right')
+
+        # 内部 Entry 关闭自身边框
+        self.Entry = DEntry(self, border=False)
+        self.Entry.config(bd=0, **combobox_kwargs)
+
+        self.DButton_show_list = DAlphaButton(self, text='  ∨  ', command=self.tell_show_list, bd=0,bg=TEXTBG)
+        self.DButton_show_list.pack(side='right', fill='y')
+        self.Entry.pack(side='left', expand=1, fill='both')
+
+        self.Entry.bind('<MouseWheel>', self.entry_mousewheel)
+        self.Entry.bind('<Up>', self.entry_up)
+        self.Entry.bind('<Down>', self.entry_down)
+        self.Entry.bind('<space>', self.tell_show_list_space)
+
+        # 容器本身不参与 Tab 焦点，焦点交给内部 Entry
+        try:
+            self.configure(takefocus=0)
+        except Exception:
+            pass
+        try:
+            self.Entry.configure(takefocus=1)
+        except Exception:
+            pass
+        try:
+            self.DButton_show_list.configure(takefocus=0)
+        except Exception:
+            pass
+
+        self.bind('<Configure>', self._on_resize, add='+')
+        self.bind('<FocusIn>', self._on_focus_in, add='+')
+        self.bind('<FocusOut>', self._on_focus_out, add='+')
+        self.Entry.bind('<FocusIn>', self._on_focus_in, add='+')
+        self.Entry.bind('<FocusOut>', self._on_focus_out, add='+')
+        self.DButton_show_list.bind('<FocusIn>', self._on_focus_in, add='+')
+        self.DButton_show_list.bind('<FocusOut>', self._on_focus_out, add='+')
+
+        self._apply_state()
+        self._update_border_coords()
+
+    def _on_resize(self, event):
+        self._update_border_coords(event.width, event.height)
+
+    def _update_border_coords(self, w=None, h=None):
+        if w is None:
+            w = self.winfo_width()
+        if h is None:
+            h = self.winfo_height()
+        if w <= 1 or h <= 1:
+            return
+        bd = self._current_bd
+        self._border_top.config(height=bd)
+        self._border_bottom.config(height=bd)
+        self._border_left.config(width=bd)
+        self._border_right.config(width=bd)
+
+    def _update_border_color(self):
+        color = HIGHLIGHT if self._focus else self._border_color
+        AnimateColorMany(
+            (self._border_top, self._border_bottom, self._border_left, self._border_right),
+            color, host=self,
+        )
+
+    def set_border_color(self, color):
+        self._border_color = color
+        self._update_border_color()
+
+    def _on_focus_in(self, event=None):
+        # 若焦点落在容器 Frame 上，立刻转给内部 Entry
+        if event is not None and getattr(event, 'widget', None) is self:
+            try:
+                self.Entry.focus_set()
+            except Exception:
+                pass
+            return
+        self._focus = True
+        self._update_border_color()
+
+    def _on_focus_out(self, event=None):
+        # 简单处理：焦点真正离开整个控件才变回
+        self.after_idle(self._check_focus_leave)
+
+    def _check_focus_leave(self):
+        focus_widget = self.focus_get()
+        if focus_widget is not None:
+            w = focus_widget
+            while w is not None:
+                if w is self:
+                    return
+                w = getattr(w, 'master', None)
+        self._focus = False
+        self._update_border_color()
+
+    # ---------- 原有 state / values / 列表逻辑保持不变 ----------
+    def __setitem__(self, key, value):
+        if key == 'state':
+            self.state = value
+        elif key == 'values':
+            self.values = value
+        else:
+            super().__setitem__(key, value)
+
+    @property
+    def state(self):
+        return self._state
+
+    @state.setter
+    def state(self, value):
+        if value not in ('normal', 'readonly', 'disabled'):
+            raise ValueError("state must be 'normal', 'readonly' or 'disabled'")
+        if self._state == value:
+            return
+        self._state = value
+        self._apply_state()
+
+    def _apply_state(self):
+        state = self._state
+        self.Entry.config(state=state)
+        if state == 'disabled':
+            self.DButton_show_list.config(state='disabled')
+        else:
+            self.DButton_show_list.config(state='normal')
+        self.Entry.unbind('<Button-1>')
+        if state == 'readonly':
+            self.Entry.bind('<Button-1>', self.tell_show_list)
+            self.Entry.config(cursor='arrow')
+        elif state == 'normal':
+            self.Entry.config(cursor='xterm')
+        elif state == 'disabled':
+            self.Entry.config(cursor='arrow')
+
+    def entry_up(self, event):
+        self.entry_mousewheel(None, keyboard_delta=120)
+
+    def entry_down(self, event):
+        self.entry_mousewheel(None, keyboard_delta=-120)
+
+    def entry_mousewheel(self, event, keyboard_delta=0):
+        if self._state == 'disabled':
+            return
+        if keyboard_delta != 0:
+            delta = keyboard_delta
+        else:
+            delta = event.delta
+        old_value = self.Entry.get()
+        if self.Entry.get() in self.values:
+            roll_line = int(delta / 120)
+            index_present_value = self.values.index(self.Entry.get())
+            index_new_value = index_present_value - roll_line
+            if index_new_value + 1 > len(self.values):
+                index_new_value = len(self.values) - 1
+            if index_new_value < 0:
+                index_new_value = 0
+            self.Entry['state'] = 'normal'
+            self.Entry.delete(0, 'end')
+            self.Entry.insert(0, self.values[index_new_value])
+            self.Entry['state'] = self._state
+        elif delta > 0 and self.values:
+            self.Entry['state'] = 'normal'
+            self.Entry.delete(0, 'end')
+            self.Entry.insert(0, self.values[-1])
+            self.Entry['state'] = self._state
+        elif delta < 0 and self.values:
+            self.Entry['state'] = 'normal'
+            self.Entry.delete(0, 'end')
+            self.Entry.insert(0, self.values[0])
+            self.Entry['state'] = self._state
+        if self.close_list_command and self.Entry.get() != old_value:
+            self.close_list_command()
+
+    def configure(self, cnf=None, **kw):
+        if cnf is None:
+            cnf = {}
+        if 'state' in kw:
+            self.state = kw.pop('state')
+        if 'values' in kw:
+            self.values = kw.pop('values')
+        if 'bg' in kw:
+            self.bg = kw['bg']
+            self.Entry.config(bg=kw['bg'])
+        if 'fg' in kw:
+            self.fg = kw['fg']
+            self.Entry.config(fg=kw['fg'])
+        return super().configure(cnf, **kw)
+
+    config = configure
+
+    def tell_show_list(self, event=None):
+        if self._state == 'disabled':
+            return
+        try:
+            if self.Toplevel_listwindow.winfo_class() == 'Toplevel_listwindow':
+                self.close_window_animation()
+            else:
+                self.show_list()
+        except:
+            self.show_list()
+
+    def tell_show_list_space(self, event=None):
+        if self._state in ['normal', 'disabled']:
+            return
+        else:
+            self.tell_show_list()
+
+    def show_list(self):
+        def close_window_animation():
+            self.DButton_show_list.config(text='  ∨  ')
+            self.Entry.focus()
+            self.Toplevel_listwindow.destroy()
+        self.close_window_animation = close_window_animation
+
+        def open_window_animation():
+            self.DButton_show_list.config(text='  ∧  ')
+            self.Toplevel_listwindow.geometry('%dx%d' % (
+                self.winfo_width(), self.Toplevel_listwindow.winfo_reqheight()))
+        self.open_window_animation = open_window_animation
+
+        def close_Toplevel_listwindow(event=None):
+            x, y = self.winfo_pointerxy()
+            widget = self.winfo_containing(x, y)
+            if self._state == 'readonly':
+                if (widget not in [self.DButton_show_list, self.Entry]) or (event and event.keysym == 'Escape'):
+                    close_window_animation()
+            elif self._state == 'normal':
+                if widget != self.DButton_show_list or (event and event.keysym == 'Escape'):
+                    close_window_animation()
+            else:
+                close_window_animation()
+
+        def close_Toplevel_listwindow_escape(event=None):
+            close_window_animation()
+
+        self.DButton_show_list.config(text='  ∧  ')
+        self.Toplevel_listwindow = tk.Toplevel(self, class_='Toplevel_listwindow')
+        self.Toplevel_listwindow.resizable(0, 0)
+        self.Toplevel_listwindow.overrideredirect(True)
+        self.Toplevel_listwindow['bd'] = 0
+        self.Toplevel_listwindow["highlightthickness"] = 0
+        self.Toplevel_listwindow['bg'] = TEXTBG
+        self.Toplevel_listwindow.focus()
+        self.Toplevel_listwindow.attributes('-topmost', True)
+        self.Toplevel_listwindow.bind('<FocusOut>', close_Toplevel_listwindow)
+        self.Toplevel_listwindow.bind('<Escape>', close_Toplevel_listwindow_escape)
+
+        List_values = tk.Listbox(self.Toplevel_listwindow, bd=1, relief='solid', bg=TEXTBG,
+                                 highlightthickness=0, fg=TEXTFG,font=self.Entry['font'],
+                                 activestyle='none', selectmode='browse', exportselection=0,
+                                 selectbackground=AlphaBlend(HIGHLIGHT, TEXTBG, 0.5),
+                                 selectforeground=TEXTFG, height=min(len(self.values),15))
+        for value in self.values:
+
+            List_values.insert('end', str(value))
+        if self.Entry.get() in self.values:
+            try:
+                index = self.values.index(self.Entry.get())
+                List_values.selection_clear(0, 'end')
+                List_values.selection_set(index)
+                List_values.see(index)
+                List_values.activate(index)
+            except:
+                pass
+        List_values.pack(fill='both', expand=True,side='left')
+
+
+        scrollbar_y=DScrollbar(self.Toplevel_listwindow,command=List_values.yview,width=20)
+        scrollbar_y.pack(fill='y',side='right')
+        List_values.config(yscrollcommand=scrollbar_y.set)
+
+        
+        List_values.update()
+        List_values.focus()
+
+
+        def update_text_entry(event=None):
+            selected_indices = List_values.curselection()
+            if selected_indices:
+                old_value = self.Entry.get()
+                new_value = List_values.get(selected_indices[0])
+                self.Entry['state'] = 'normal'
+                self.Entry.delete(0, 'end')
+                self.Entry.insert(0, new_value)
+                self.Entry['state'] = self._state
+                close_Toplevel_listwindow()
+                if self.close_list_command and new_value != old_value:
+                    self.close_list_command()
+
+        self.Toplevel_listwindow.bind('<space>', update_text_entry)
+        List_values.bind('<ButtonRelease-1>', update_text_entry)
+        List_values.bind('<Return>', update_text_entry)
+        self.Toplevel_listwindow.geometry('%dx0+%d+%d' % (
+            self.winfo_width(), self.winfo_rootx(), self.winfo_rooty() + self.winfo_height()))
+        open_window_animation()
+        self.Toplevel_listwindow.wait_window(self.Toplevel_listwindow)
+
+    def __getattr__(self, name):
+        return getattr(self.Entry, name)
+
+#自己的边框
 class DSpinbox(tk.Frame):
     def __init__(self, master, int_only=True, increment=1,
                  from_=-float('inf'), to=float('inf'), **kw):
@@ -2929,6 +3694,354 @@ class DSpinbox(tk.Frame):
         for b in (self._border_top, self._border_bottom,
                   self._border_left, self._border_right):
             b['bg'] = color
+
+    def set_border_color(self, color):
+        self._border_color = color
+        self._update_border_color()
+
+    # ===== 焦点（控制整体边框颜色） =====
+    def _focus_in(self, event=None):
+        # 若焦点落在容器 Frame 上，立刻转给内部 Entry
+        if event is not None and getattr(event, 'widget', None) is self:
+            try:
+                self.Entry.focus_set()
+            except Exception:
+                pass
+            return
+
+        self._focus = True
+        self._update_border_color()
+        text = self.Entry.get()
+        try:
+            if text == '':
+                self._last_valid_value = ''
+                return
+            if self.int_only:
+                value = int(text)
+            else:
+                value = float(text)
+            if self.from_ <= value <= self.to:
+                self._last_valid_value = text
+        except:
+            pass
+
+
+    def _focus_out(self, event=None):
+        self.after_idle(self._check_focus_leave)
+
+    def _check_focus_leave(self):
+        focus_widget = self.focus_get()
+        if focus_widget is not None:
+            w = focus_widget
+            while w is not None:
+                if w is self:
+                    return
+                w = w.master
+        self._focus = False
+        self._update_border_color()
+
+        text = self.Entry.get()
+        if text == '':
+            self._last_valid_value = ''
+            return
+        try:
+            if self.int_only:
+                value = int(text)
+            else:
+                value = float(text)
+            if not (self.from_ <= value <= self.to):
+                raise ValueError
+            self._last_valid_value = text
+        except:
+            win32api.MessageBeep()
+            self.delete(0, 'end')
+            self.insert('end', self._last_valid_value)
+
+    # ========== 下面验证 / 增减 / 代理方法保持原样 ==========
+    def _is_valid_int(self, s):
+        if s == '':
+            return True
+        if s == '-':
+            return True
+        if s.startswith('-'):
+            return s[1:].isdigit()
+        return s.isdigit()
+
+    def _is_valid_float(self, s):
+        if s in ('', '-', '.', '-.'):
+            return True
+        if s.count('.') > 1:
+            return False
+        if '-' in s[1:]:
+            return False
+        try:
+            float(s)
+            return True
+        except:
+            return False
+
+    def up_number(self, beep=True):
+        if self._state == 'disabled':
+            return
+        temp_number = self.Entry.get()
+        if temp_number in ('', '-', '.', '-.'):
+            new_value = str(self.from_)
+        else:
+            try:
+                num = float(temp_number) if not self.int_only else int(temp_number)
+                new_number = num + self.increment
+                if self.from_ <= new_number <= self.to:
+                    new_value = str(new_number)
+                else:
+                    new_value = str(self.to)
+                    if beep:
+                        win32api.MessageBeep()
+            except:
+                new_value = str(self.from_)
+        self.delete(0, 'end')
+        self.insert('end', new_value)
+
+    def down_number(self, beep=True):
+        if self._state == 'disabled':
+            return
+        temp_number = self.Entry.get()
+        if temp_number in ('', '-', '.', '-.'):
+            new_value = str(self.from_)
+        else:
+            try:
+                num = float(temp_number) if not self.int_only else int(temp_number)
+                new_number = num - self.increment
+                if self.from_ <= new_number <= self.to:
+                    new_value = str(new_number)
+                else:
+                    new_value = str(self.from_)
+                    if beep:
+                        win32api.MessageBeep()
+            except:
+                new_value = str(self.from_)
+        self.delete(0, 'end')
+        self.insert('end', new_value)
+
+    def __getattr__(self, name):
+        return getattr(self.Entry, name)
+
+    def insert(self, index, s):
+        s = str(s)
+        if self.int_only:
+            if self._is_valid_int(s):
+                self.Entry['validate'] = 'none'
+                self.Entry.insert(index, s)
+                self.Entry['validate'] = 'key'
+        else:
+            if self._is_valid_float(s):
+                self.Entry['validate'] = 'none'
+                self.Entry.insert(index, s)
+                self.Entry['validate'] = 'key'
+
+    def delete(self, first, last=None):
+        self.Entry['validate'] = 'none'
+        self.Entry.delete(first, last)
+        self.Entry['validate'] = 'key'
+
+    def on_validate(self, P):
+        if self.int_only:
+            return self._is_valid_int(P)
+        else:
+            return self._is_valid_float(P)
+
+    def on_invalid(self):
+        win32api.MessageBeep()
+
+    def mousewheel(self, event):
+        if self._state == 'disabled':
+            return
+        delta = event.delta if hasattr(event, 'delta') else 0
+        if delta > 0:
+            for i in range(int(delta / 120)):
+                self.up_number(beep=False)
+        elif delta < 0:
+            for i in range(-int(delta / 120)):
+                self.down_number(beep=False)
+
+    def _apply_state(self, value):
+        """同步 state 到 Entry 与上下按钮. 支持 normal / disabled / readonly."""
+        if value not in ('normal', 'disabled', 'readonly'):
+            value = 'normal'
+        self._state = value
+        if value == 'disabled':
+            entry_state, btn_state, tf = 'disabled', 'disabled', 0
+        elif value == 'readonly':
+            entry_state, btn_state, tf = 'readonly', 'normal', 0
+        else:
+            entry_state, btn_state, tf = 'normal', 'normal', 1
+        self.Entry.configure(state=entry_state, takefocus=tf)
+        self.DButton_up.configure(state=btn_state)
+        self.DButton_down.configure(state=btn_state)
+        self.configure(takefocus=0)
+
+    @property
+    def state(self):
+        return self._state
+
+    @state.setter
+    def state(self, value):
+        self._apply_state(value)
+
+    def configure(self, cnf=None, **kw):
+        # 查询: config('state') / configure('state')
+        if isinstance(cnf, str) and not kw:
+            if cnf == 'state':
+                return self._state
+            return super().configure(cnf)
+        if isinstance(cnf, dict):
+            kw = {**cnf, **kw}
+            cnf = None
+        if 'state' in kw:
+            self._apply_state(kw.pop('state'))
+        if 'from_' in kw:
+            self.from_ = kw.pop('from_')
+        if 'to' in kw:
+            self.to = kw.pop('to')
+        if 'increment' in kw:
+            inc = kw.pop('increment')
+            self.increment = int(inc) if self.int_only else float(inc)
+        if cnf is None and not kw:
+            return None
+        if cnf is None:
+            cnf = {}
+        return super().configure(cnf, **kw)
+
+    config = configure
+
+    def cget(self, key):
+        if key == 'state':
+            return self._state
+        return super().cget(key)
+
+    def __setitem__(self, key, value):
+        if key == 'state':
+            self._apply_state(value)
+            return
+        super().__setitem__(key, value)
+
+    def __getitem__(self, key):
+        if key == 'state':
+            return self._state
+        return super().__getitem__(key)
+
+
+
+class DASpinbox(tk.Frame):
+    def __init__(self, master, int_only=True, increment=1,
+                 from_=-float('inf'), to=float('inf'), **kw):
+        spinbox_keys = ['width', 'font', 'fg', 'bg', 'justify', 'textvariable',
+                        'insertbackground', 'increment', 'from_', 'to']
+        spinbox_kwargs = {k: kw.pop(k) for k in list(kw.keys()) if k in spinbox_keys}
+        init_state = kw.pop('state', 'normal')
+        if init_state not in ('normal', 'disabled', 'readonly'):
+            init_state = 'normal'
+
+        super().__init__(master, **kw)
+
+        # 自身边框强制 0，改用四个 Frame
+        self['bd'] = 0
+        self['relief'] = 'flat'
+        self['highlightthickness'] = 0
+        self['bg'] = WINDOWBG
+
+        self.master = master
+        self.int_only = int_only
+        self.increment = int(increment) if int_only else float(increment)
+        self.from_ = from_
+        self.to = to
+        self._state = init_state
+        self._current_bd = 1
+        self._border_color = BDCOLOR
+        self._focus = False
+
+        # 四个边框（完全参考 DButton 的 pack 方式）
+        self._border_top = tk.Frame(self, bg=BDCOLOR, height=1)
+        self._border_bottom = tk.Frame(self, bg=BDCOLOR, height=1)
+        self._border_left = tk.Frame(self, bg=BDCOLOR, width=1)
+        self._border_right = tk.Frame(self, bg=BDCOLOR, width=1)
+
+        self._border_top.pack(fill='x', side='top')
+        self._border_bottom.pack(fill='x', side='bottom')
+        self._border_left.pack(fill='y', side='left')
+        self._border_right.pack(fill='y', side='right')
+
+        # 内部 Entry 关闭自身边框
+        self.Entry = DEntry(self, border=False)
+        self.Entry.config(bd=0, relief='flat', bg=TEXTBG, fg=TEXTFG,
+                          insertbackground=HIGHLIGHT, insertontime=500,
+                          insertofftime=500, insertwidth=2, font='TkDefaultFont')
+        self.Entry.config(**spinbox_kwargs)
+
+        self.Entry.bind("<MouseWheel>", self.mousewheel)
+        vcmd = (self.register(self.on_validate), '%P')
+        invcmd = (self.register(self.on_invalid))
+        self.Entry.config(validate="key", validatecommand=vcmd, invalidcommand=invcmd)
+        self.Entry.bind('<Up>', self.up_number)
+        self.Entry.bind('<Down>', self.down_number)
+
+        self.Frame_DButton = tk.Frame(self, bd=0, bg=TEXTBG)
+        self.Frame_DButton.pack(side='right', fill='both', expand=1)
+        self.Entry.pack(side='left', expand=True, fill='both')
+
+        self.DButton_up = DAlphaButton(self.Frame_DButton, text='+', command=self.up_number, width=2,bg=TEXTBG)
+        self.DButton_up.pack(side='left', fill='both', expand=True, padx=(0,0), pady=0)
+        self.DButton_down = DAlphaButton(self.Frame_DButton, text='-', command=self.down_number, width=2,bg=TEXTBG)
+        self.DButton_down.pack(side='right', fill='both', expand=True, padx=(0,0), pady=0)
+
+        self.Frame_DButton.bind('<Up>', self.up_number)
+        self.Frame_DButton.bind('<Down>', self.down_number)
+        self.DButton_up.bind('<Up>', self.up_number)
+        self.DButton_up.bind('<Down>', self.down_number)
+        self.DButton_down.bind('<Up>', self.up_number)
+        self.DButton_down.bind('<Down>', self.down_number)
+
+        self._last_valid_value = self.Entry.get()
+
+        # 容器本身不参与 Tab 焦点，焦点交给内部 Entry
+        self.configure(takefocus=0)
+        self.Entry.configure(takefocus=1)
+        self.Frame_DButton.configure(takefocus=0)
+        self.DButton_up.configure(takefocus=0)
+        self.DButton_down.configure(takefocus=0)
+
+        # 应用初始 state
+        self._apply_state(self._state)
+
+        widgets = (self, self.Entry, self.Frame_DButton, self.DButton_up, self.DButton_down)
+        for w in widgets:
+            w.bind('<FocusIn>', self._focus_in, add='+')
+            w.bind('<FocusOut>', self._focus_out, add='+')
+
+        self.bind('<Configure>', self._on_resize, add='+')
+        self._update_border_coords()
+
+    def _on_resize(self, event):
+        self._update_border_coords(event.width, event.height)
+
+    def _update_border_coords(self, w=None, h=None):
+        if w is None:
+            w = self.winfo_width()
+        if h is None:
+            h = self.winfo_height()
+        if w <= 1 or h <= 1:
+            return
+        bd = self._current_bd
+        self._border_top.config(height=bd)
+        self._border_bottom.config(height=bd)
+        self._border_left.config(width=bd)
+        self._border_right.config(width=bd)
+
+    def _update_border_color(self):
+        color = HIGHLIGHT if self._focus else self._border_color
+        AnimateColorMany(
+            (self._border_top, self._border_bottom, self._border_left, self._border_right),
+            color, host=self,
+        )
 
     def set_border_color(self, color):
         self._border_color = color
