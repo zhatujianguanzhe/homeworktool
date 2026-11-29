@@ -1,4 +1,4 @@
-VERSION="1.2.6"
+VERSION="1.3.0"
 #一定要放在第一行
 import  os, sys, win32api, webbrowser, json,  datetime,traceback, ctypes, copy,re
 from tkinter import  filedialog, colorchooser
@@ -419,16 +419,16 @@ class Main():
         self.treeview_homework.bind('<Double-Button-1>', self.edit_homework)
 
 
-        self.button_edit_homework=DButton(self.root,text='编辑科目',fg=GREENLIGHT,font=YAHEI_TEXT_FONT,command=self.edit_homework)
+        self.button_edit_homework=DAButton(self.root,text='编辑科目',fg=GREENLIGHT,font=YAHEI_TEXT_FONT,command=self.edit_homework)
         self.button_edit_homework.place(x=920,y=20,width=260,height=60)
 
-        self.button_export_image=DButton(self.root,text='生成图片',font=YAHEI_TEXT_FONT,fg=HIGHLIGHT,command=self.export_homework_image)
+        self.button_export_image=DAButton(self.root,text='生成图片',font=YAHEI_TEXT_FONT,fg=HIGHLIGHT,command=self.export_homework_image)
         self.button_export_image.place(x=920,y=100,width=260,height=60)
 
-        self.button_save_homework_file=DButton(self.root,text='保存作业',font=YAHEI_TEXT_FONT,command=self.save_homework_history)
+        self.button_save_homework_file=DAButton(self.root,text='保存作业',font=YAHEI_TEXT_FONT,command=self.save_homework_history)
         self.button_save_homework_file.place(x=920,y=180,width=260,height=60)
 
-        self.button_load_homework_file=DButton(self.root,text='回溯历史记录',font=YAHEI_TEXT_FONT,command=self.load_homework_history)
+        self.button_load_homework_file=DAButton(self.root,text='回溯历史记录',font=YAHEI_TEXT_FONT,command=self.load_homework_history)
         self.button_load_homework_file.place(x=920,y=260,width=260,height=60)
 
         # 自习考勤：两行 —— 勾选 + 实到人数（实到写入考勤历史,不写配置；应到在设置中）
@@ -446,13 +446,13 @@ class Main():
         self._set_attendance_spinbox_state(bool(self.var_attendance_enabled.get()))
 
         # 「清理历史记录」已移至设置页「账密设置」右侧；主界面其余按钮位置不变
-        self.button_exit_app=DButton(self.root,text='关闭程序',font=YAHEI_TEXT_FONT,command=self.exit_app,fg=REDTEXTFG)
+        self.button_exit_app=DAButton(self.root,text='关闭程序',font=YAHEI_TEXT_FONT,command=self.exit_app,fg=REDTEXTFG)
         self.button_exit_app.place(x=920,y=590,width=260,height=60)
 
-        self.button_settings=DButton(self.root,text='设置',command=self.open_settings_window,)
+        self.button_settings=DAButton(self.root,text='设置',command=self.open_settings_window,)
         self.button_settings.place(x=920,y=670,width=80,height=30)
 
-        self.button_about=DButton(self.root,text='关于',command=self.about,)
+        self.button_about=DAButton(self.root,text='关于',command=self.about,)
         self.button_about.place(x=1020,y=670,width=80,height=30)
 
         self.frame_open_update_website=tk.Frame(self.root,bg=WINDOWBG,)
@@ -523,10 +523,10 @@ class Main():
         label_online_version=tk.Label(self.update_window,anchor='e',text='.'.join([str(x) for x in self.ONLINE_VERSION]) if self.ONLINE_VERSION!=None else "获取失败",bg=WINDOWBG,fg=SECONDARYTEXTFG)
         label_online_version.place(x=130,y=70,width=90,height=30)
 
-        button_goto_github_release=DButton(self.update_window,text='前往Github下载页',command=lambda:webbrowser.open('https://github.com/zhatujianguanzhe/homeworktool/releases'))
+        button_goto_github_release=DAButton(self.update_window,text='前往Github下载页',command=lambda:webbrowser.open('https://github.com/zhatujianguanzhe/homeworktool/releases'))
         button_goto_github_release.place(x=20,y=120,width=200,height=30)
 
-        button_goto_github_release=DButton(self.update_window,text='前往社团网站下载页(推荐)',command=lambda:webbrowser.open('https://hfyzdns.cn/sandbox/s/wanseitool/'))
+        button_goto_github_release=DAButton(self.update_window,text='前往社团网站下载页(推荐)',command=lambda:webbrowser.open('https://hfyzdns.cn/sandbox/s/wanseitool/'))
         button_goto_github_release.place(x=20,y=170,width=200,height=30)
 
         SetDarkTitleBar(self.update_window)
@@ -1764,61 +1764,61 @@ class Main():
         SetBorder(frame_number, focuscolor=BDCOLOR)
         frame_number_ref[0] = frame_number
 
-        button_number_1 = DButton(frame_number, text='1', font=YAHEI_TEXT_FONT, command=lambda: insert_char('1'), takefocus=0)
+        button_number_1 = DAButton(frame_number, text='1', font=YAHEI_TEXT_FONT, command=lambda: insert_char('1'), takefocus=0)
         button_number_1.place(x=20, y=70, width=50, height=50)
 
-        button_number_2 = DButton(frame_number, text='2', font=YAHEI_TEXT_FONT, command=lambda: insert_char('2'), takefocus=0)
+        button_number_2 = DAButton(frame_number, text='2', font=YAHEI_TEXT_FONT, command=lambda: insert_char('2'), takefocus=0)
         button_number_2.place(x=80, y=70, width=50, height=50)
 
-        button_number_3 = DButton(frame_number, text='3', font=YAHEI_TEXT_FONT, command=lambda: insert_char('3'), takefocus=0)
+        button_number_3 = DAButton(frame_number, text='3', font=YAHEI_TEXT_FONT, command=lambda: insert_char('3'), takefocus=0)
         button_number_3.place(x=140, y=70, width=50, height=50)
 
-        button_number_4 = DButton(frame_number, text='4', font=YAHEI_TEXT_FONT, command=lambda: insert_char('4'), takefocus=0)
+        button_number_4 = DAButton(frame_number, text='4', font=YAHEI_TEXT_FONT, command=lambda: insert_char('4'), takefocus=0)
         button_number_4.place(x=20, y=130, width=50, height=50)
 
-        button_number_5 = DButton(frame_number, text='5', font=YAHEI_TEXT_FONT, command=lambda: insert_char('5'), takefocus=0)
+        button_number_5 = DAButton(frame_number, text='5', font=YAHEI_TEXT_FONT, command=lambda: insert_char('5'), takefocus=0)
         button_number_5.place(x=80, y=130, width=50, height=50)
 
-        button_number_6 = DButton(frame_number, text='6', font=YAHEI_TEXT_FONT, command=lambda: insert_char('6'), takefocus=0)
+        button_number_6 = DAButton(frame_number, text='6', font=YAHEI_TEXT_FONT, command=lambda: insert_char('6'), takefocus=0)
         button_number_6.place(x=140, y=130, width=50, height=50)
 
-        button_number_7 = DButton(frame_number, text='7', font=YAHEI_TEXT_FONT, command=lambda: insert_char('7'), takefocus=0)
+        button_number_7 = DAButton(frame_number, text='7', font=YAHEI_TEXT_FONT, command=lambda: insert_char('7'), takefocus=0)
         button_number_7.place(x=20, y=190, width=50, height=50)
 
-        button_number_8 = DButton(frame_number, text='8', font=YAHEI_TEXT_FONT, command=lambda: insert_char('8'), takefocus=0)
+        button_number_8 = DAButton(frame_number, text='8', font=YAHEI_TEXT_FONT, command=lambda: insert_char('8'), takefocus=0)
         button_number_8.place(x=80, y=190, width=50, height=50)
 
-        button_number_9 = DButton(frame_number, text='9', font=YAHEI_TEXT_FONT, command=lambda: insert_char('9'), takefocus=0)
+        button_number_9 = DAButton(frame_number, text='9', font=YAHEI_TEXT_FONT, command=lambda: insert_char('9'), takefocus=0)
         button_number_9.place(x=140, y=190, width=50, height=50)
 
-        button_number_0 = DButton(frame_number, text='0', font=YAHEI_TEXT_FONT, command=lambda: insert_char('0'), takefocus=0)
+        button_number_0 = DAButton(frame_number, text='0', font=YAHEI_TEXT_FONT, command=lambda: insert_char('0'), takefocus=0)
         button_number_0.place(x=80, y=250, width=50, height=50)
 
-        button_number_space = DButton(frame_number, text='\uE75D', font=self.font_icon, command=lambda: insert_char(' '), takefocus=0)
+        button_number_space = DAButton(frame_number, text='\uE75D', font=self.font_icon, command=lambda: insert_char(' '), takefocus=0)
         button_number_space.place(x=20, y=250, width=50, height=50)
 
-        button_number_backspace = DButton(frame_number, text='\uE750', font=self.font_icon, command=delete_back, takefocus=0)
+        button_number_backspace = DAButton(frame_number, text='\uE750', font=self.font_icon, command=delete_back, takefocus=0)
         button_number_backspace.place(x=140, y=250, width=50, height=50)
 
-        button_number_tilde = DButton(frame_number, text='~', font=YAHEI_TEXT_FONT, command=lambda: insert_char('~'), takefocus=0)
+        button_number_tilde = DAButton(frame_number, text='~', font=YAHEI_TEXT_FONT, command=lambda: insert_char('~'), takefocus=0)
         button_number_tilde.place(x=200, y=70, width=50, height=50)
 
-        button_number_P = DButton(frame_number, text='P', font=YAHEI_TEXT_FONT, command=lambda: insert_char('P'), takefocus=0)
+        button_number_P = DAButton(frame_number, text='P', font=YAHEI_TEXT_FONT, command=lambda: insert_char('P'), takefocus=0)
         button_number_P.place(x=200, y=130, width=50, height=50)
 
-        button_number_T = DButton(frame_number, text='T', font=YAHEI_TEXT_FONT, command=lambda: insert_char('T'), takefocus=0)
+        button_number_T = DAButton(frame_number, text='T', font=YAHEI_TEXT_FONT, command=lambda: insert_char('T'), takefocus=0)
         button_number_T.place(x=200, y=190, width=50, height=50)
 
-        button_number_del = DButton(frame_number, text='Del', font=YAHEI_TEXT_FONT, command=delete_forward, takefocus=0)
+        button_number_del = DAButton(frame_number, text='Del', font=YAHEI_TEXT_FONT, command=delete_forward, takefocus=0)
         button_number_del.place(x=200, y=250, width=50, height=50)
 
-        button_number_goto_left = DButton(frame_number, text='\uE0A6', font=self.font_icon, command=move_cursor_left, takefocus=0)
+        button_number_goto_left = DAButton(frame_number, text='\uE0A6', font=self.font_icon, command=move_cursor_left, takefocus=0)
         button_number_goto_left.place(x=20, y=310, width=50, height=50)
 
-        button_number_goto_right = DButton(frame_number, text='\uE0AB', font=self.font_icon, command=move_cursor_right, takefocus=0)
+        button_number_goto_right = DAButton(frame_number, text='\uE0AB', font=self.font_icon, command=move_cursor_right, takefocus=0)
         button_number_goto_right.place(x=80, y=310, width=50, height=50)
 
-        button_number_select_all = DButton(frame_number, text='\uE13E', font=self.font_icon, command=select_all, takefocus=0)
+        button_number_select_all = DAButton(frame_number, text='\uE13E', font=self.font_icon, command=select_all, takefocus=0)
         button_number_select_all.place(x=140, y=310, width=50, height=50)
 
         def run_open_touch_keyboard():
@@ -1826,7 +1826,7 @@ class Main():
             if edit_entry[0] is None:
                 return
             edit_entry[0].Entry.focus_set()
-        button_number_open_touch_keyboard= DButton(frame_number, text='\uF741', font=self.font_icon, command=run_open_touch_keyboard, takefocus=0)
+        button_number_open_touch_keyboard= DAButton(frame_number, text='\uF741', font=self.font_icon, command=run_open_touch_keyboard, takefocus=0)
         button_number_open_touch_keyboard.place(x=20, y=370, width=50, height=50)
 
         def commit_and_add():
@@ -1834,18 +1834,18 @@ class Main():
             commit_edit()
             add_homework()
 
-        button_number_commit_edit = DButton(frame_number, text='\uE001', font=self.font_icon, command=commit_and_add, takefocus=0)
+        button_number_commit_edit = DAButton(frame_number, text='\uE001', font=self.font_icon, command=commit_and_add, takefocus=0)
         button_number_commit_edit.place(x=200, y=310, width=50, height=50)
 
 
 
-        button_add = DButton(frame_number, text='\uF164', font=self.font_icon, command=add_homework, takefocus=0)
+        button_add = DAButton(frame_number, text='\uF164', font=self.font_icon, command=add_homework, takefocus=0)
         button_add.place(x=140, y=370, width=50, height=50)
 
-        '''button_edit = DButton(window_homework, text='∷', font=YAHEI_TEXT_FONT, command=lambda: start_edit(), takefocus=0)
+        '''button_edit = DAButton(window_homework, text='∷', font=YAHEI_TEXT_FONT, command=lambda: start_edit(), takefocus=0)
         button_edit.place(x=20, y=220, width=40, height=40)'''
 
-        button_del = DButton(frame_number, text='\uF166', font=self.font_icon, command=remove_selected, takefocus=0)
+        button_del = DAButton(frame_number, text='\uF166', font=self.font_icon, command=remove_selected, takefocus=0)
         button_del.place(x=200, y=370, width=50, height=50)
 
         side_buttons_ref[0] = (button_add,  button_del)
@@ -1954,7 +1954,7 @@ class Main():
             target.Entry.icursor(tk.END)
         if subject in self.homework_template:
             for text in self.homework_template[subject].get('measureword', []):
-                button = DButton(
+                button = DAButton(
                     text_measureword,
                     text=text,
                     command=lambda t=text: insert_char(t),
@@ -1963,7 +1963,7 @@ class Main():
                     pady=15,)
                 text_measureword.window_create('insert', window=button)
             for text in self.homework_template[subject].get('otherword', []):
-                button = DButton(
+                button = DAButton(
                     text_otherword,
                     text=text,
                     command=lambda t=text: insert_char(t),
@@ -1982,7 +1982,7 @@ class Main():
         ]
         for letter, fg in style_btns:
             try:
-                button = DButton(
+                button = DAButton(
                     text_otherword,
                     text=letter,
                     command=lambda L=letter: toggle_style_marker(L),
@@ -1992,7 +1992,7 @@ class Main():
                     pady=15,)
                 text_otherword.window_create('insert', window=button)
             except Exception:
-                button = DButton(
+                button = DAButton(
                     text_otherword,
                     text=letter,
                     command=lambda L=letter: toggle_style_marker(L),
@@ -2024,7 +2024,7 @@ class Main():
             commit_edit()
         window_homework.bind('<Button-1>', on_window_button1, add='+')
 
-        button_ok=DButton(window_homework,text='完成',default='active',command=close_window_homework,font=YAHEI_TEXT_FONT)
+        button_ok=DAButton(window_homework,text='完成',default='active',command=close_window_homework,font=YAHEI_TEXT_FONT)
         button_ok.place(x=20,y=800,width=860,height=60)
 
 
@@ -2078,43 +2078,43 @@ class Main():
             close_window_password()
 
 
-        button_number_backspace=DButton(window_password,text='\uE750',font=self.font_icon,command=delete_back)
+        button_number_backspace=DAButton(window_password,text='\uE750',font=self.font_icon,command=delete_back)
         button_number_backspace.place(x=180,y=20,width=60,height=40)
 
-        button_number_1=DButton(window_password,text='1',font=YAHEI_TEXT_FONT,command=lambda: insert_char('1'))
+        button_number_1=DAButton(window_password,text='1',font=YAHEI_TEXT_FONT,command=lambda: insert_char('1'))
         button_number_1.place(x=20,y=80,width=60,height=60)
 
-        button_number_2=DButton(window_password,text='2',font=YAHEI_TEXT_FONT,command=lambda: insert_char('2'))
+        button_number_2=DAButton(window_password,text='2',font=YAHEI_TEXT_FONT,command=lambda: insert_char('2'))
         button_number_2.place(x=100,y=80,width=60,height=60)
 
-        button_number_3=DButton(window_password,text='3',font=YAHEI_TEXT_FONT,command=lambda: insert_char('3'))
+        button_number_3=DAButton(window_password,text='3',font=YAHEI_TEXT_FONT,command=lambda: insert_char('3'))
         button_number_3.place(x=180,y=80,width=60,height=60)
 
-        button_number_4=DButton(window_password,text='4',font=YAHEI_TEXT_FONT,command=lambda: insert_char('4'))
+        button_number_4=DAButton(window_password,text='4',font=YAHEI_TEXT_FONT,command=lambda: insert_char('4'))
         button_number_4.place(x=20,y=160,width=60,height=60)
 
-        button_number_5=DButton(window_password,text='5',font=YAHEI_TEXT_FONT,command=lambda: insert_char('5'))
+        button_number_5=DAButton(window_password,text='5',font=YAHEI_TEXT_FONT,command=lambda: insert_char('5'))
         button_number_5.place(x=100,y=160,width=60,height=60)
 
-        button_number_6=DButton(window_password,text='6',font=YAHEI_TEXT_FONT,command=lambda: insert_char('6'))
+        button_number_6=DAButton(window_password,text='6',font=YAHEI_TEXT_FONT,command=lambda: insert_char('6'))
         button_number_6.place(x=180,y=160,width=60,height=60)
 
-        button_number_7=DButton(window_password,text='7',font=YAHEI_TEXT_FONT,command=lambda: insert_char('7'))
+        button_number_7=DAButton(window_password,text='7',font=YAHEI_TEXT_FONT,command=lambda: insert_char('7'))
         button_number_7.place(x=20,y=240,width=60,height=60)
 
-        button_number_8=DButton(window_password,text='8',font=YAHEI_TEXT_FONT,command=lambda: insert_char('8'))
+        button_number_8=DAButton(window_password,text='8',font=YAHEI_TEXT_FONT,command=lambda: insert_char('8'))
         button_number_8.place(x=100,y=240,width=60,height=60)
 
-        button_number_9=DButton(window_password,text='9',font=YAHEI_TEXT_FONT,command=lambda: insert_char('9'))
+        button_number_9=DAButton(window_password,text='9',font=YAHEI_TEXT_FONT,command=lambda: insert_char('9'))
         button_number_9.place(x=180,y=240,width=60,height=60)
 
-        button_number_0=DButton(window_password,text='0',font=YAHEI_TEXT_FONT,command=lambda: insert_char('0'))
+        button_number_0=DAButton(window_password,text='0',font=YAHEI_TEXT_FONT,command=lambda: insert_char('0'))
         button_number_0.place(x=100,y=320,width=60,height=60)
 
-        button_number_ok=DButton(window_password,text='确定',font=YAHEI_TEXT_FONT,command=ok)
+        button_number_ok=DAButton(window_password,text='确定',font=YAHEI_TEXT_FONT,command=ok)
         button_number_ok.place(x=20,y=320,width=60,height=60)
 
-        button_number_cancel=DButton(window_password,text='取消',font=YAHEI_TEXT_FONT,command=close_window_password)
+        button_number_cancel=DAButton(window_password,text='取消',font=YAHEI_TEXT_FONT,command=close_window_password)
         button_number_cancel.place(x=180,y=320,width=60,height=60)
 
         window_password.iconbitmap(f"{libresource}icon.ico")
@@ -2488,9 +2488,9 @@ class Main():
             close_win()
             self._open_import_homework_window(target_date, target_homework, subjects)
 
-        btn_ok = DButton(win, text='确定', default='active', command=do_ok)
+        btn_ok = DAButton(win, text='确定', default='active', command=do_ok)
         btn_ok.place(x=700, y=490, width=80, height=30)
-        btn_cancel = DButton(win, text='取消', command=close_win)
+        btn_cancel = DAButton(win, text='取消', command=close_win)
         btn_cancel.place(x=800, y=490, width=80, height=30)
 
         ConvertPlaceToRelative(win)
@@ -2670,9 +2670,9 @@ class Main():
                     text='请至少勾选一个科目或一条作业后再确定.',
                 )
 
-        btn_ok = DButton(win, text='确定', default='active', command=do_import)
+        btn_ok = DAButton(win, text='确定', default='active', command=do_import)
         btn_ok.place(x=520, y=510, width=80, height=30)
-        btn_cancel = DButton(win, text='取消', command=close_win)
+        btn_cancel = DAButton(win, text='取消', command=close_win)
         btn_cancel.place(x=620, y=510, width=80, height=30)
 
         ConvertPlaceToRelative(win)
@@ -2915,16 +2915,16 @@ class Main():
         scrollber_y_listbox_subject.place(x=140, y=210, width=20, height=310)
         listbox_subject.config(yscrollcommand=scrollber_y_listbox_subject.set)
 
-        button_add_subject = DButton(window_settings, text='\uF164', font=self.font_icon)
+        button_add_subject = DAButton(window_settings, text='\uF164', font=self.font_icon)
         button_add_subject.place(x=180, y=210, width=30, height=30)  # 不允许与程序内的默认科目重名.
         BindTipWindow(button_add_subject, text='新增科目')
 
-        button_rename_subject = DButton(window_settings, text='\uED63', font=self.font_icon)
+        button_rename_subject = DAButton(window_settings, text='\uED63', font=self.font_icon)
         button_rename_subject.place(x=180, y=260, width=30, height=30)
         # 不允许重命名程序内的默认科目.点击保存配置按钮之后要同步更改程序内数据和三个外部文件的数据,但不更改过去的作业历史记录
         BindTipWindow(button_rename_subject, text='重命名科目(默认九科不可改)')
 
-        button_remove_subject = DButton(window_settings, text='\uF166', font=self.font_icon)
+        button_remove_subject = DAButton(window_settings, text='\uF166', font=self.font_icon)
         button_remove_subject.place(x=180, y=310, width=30, height=30)  # 不允许删除程序内的默认科目.点击删除按钮的时候要弹窗疑问.
         BindTipWindow(button_remove_subject, text='删除科目(默认九科不可删)')
 
@@ -2965,26 +2965,26 @@ class Main():
         scrollber_y_text_other_word.place(x=880, y=250, width=20, height=270)
         text_other_word.config(yscrollcommand=scrollber_y_text_other_word.set)
 
-        button_advanced = DButton(window_settings, text='高级设置', command=lambda: self.open_advanced_settings_window(window_settings))
+        button_advanced = DAButton(window_settings, text='高级设置', command=lambda: self.open_advanced_settings_window(window_settings))
         button_advanced.place(x=20, y=540, width=100, height=30)
 
-        button_password_control=DButton(window_settings,text='账密设置',command=self.password_control)
+        button_password_control=DAButton(window_settings,text='账密设置',command=self.password_control)
         button_password_control.place(x=140,y=540,width=100,height=30)
 
 
-        button_background_image_settings=DButton(window_settings,text='背景图像设置',command=lambda: self.open_background_image_settings_window(window_settings))
+        button_background_image_settings=DAButton(window_settings,text='背景图像设置',command=lambda: self.open_background_image_settings_window(window_settings))
         button_background_image_settings.place(x=260,y=540,width=120,height=30)
 
 
-        button_clear_history=DButton(window_settings,text='清理历史记录',fg=REDTEXTFG,command=self.clear_homework_history)
+        button_clear_history=DAButton(window_settings,text='清理历史记录',fg=REDTEXTFG,command=self.clear_homework_history)
         button_clear_history.place(x=400,y=540,width=120,height=30)
 
 
-        button_ok = DButton(window_settings, text='确定', default='active')
+        button_ok = DAButton(window_settings, text='确定', default='active')
         button_ok.place(x=720, y=540, width=80, height=30)
         button_ok.unbind_default_active()
 
-        button_cancel = DButton(window_settings, text='取消', command=close_window_settings)
+        button_cancel = DAButton(window_settings, text='取消', command=close_window_settings)
         button_cancel.place(x=820, y=540, width=80, height=30)
         button_cancel.unbind_default_active()
 
@@ -3605,14 +3605,14 @@ class Main():
                 # FocusOut：若焦点去了 +/- 则不提交
                 editor.Entry.bind('<FocusOut>', apply_edit)
                 editor.bind('<FocusOut>', apply_edit)
-                editor.DButton_up.bind('<FocusOut>', apply_edit)
-                editor.DButton_down.bind('<FocusOut>', apply_edit)
+                editor.DAButton_up.bind('<FocusOut>', apply_edit)
+                editor.DAButton_down.bind('<FocusOut>', apply_edit)
             elif use_combo:
                 editor.Entry.bind('<Return>', lambda event: apply_edit_force())
                 editor.Entry.bind('<Escape>', cancel_edit)
                 editor.Entry.bind('<FocusOut>', apply_edit)
                 editor.bind('<FocusOut>', apply_edit)
-                editor.DButton_show_list.bind('<FocusOut>', apply_edit)
+                editor.DAButton_show_list.bind('<FocusOut>', apply_edit)
             else:
                 editor.bind('<Return>', lambda event: apply_edit_force())
                 editor.bind('<Escape>', cancel_edit)
@@ -3686,13 +3686,13 @@ class Main():
                 return
             close_advanced_settings()
 
-        button_ok_advanced = DButton(
+        button_ok_advanced = DAButton(
             window_advanced_settings, text='确定', default='active', command=save_advanced_settings,
         )
         button_ok_advanced.place(x=700, y=515, width=80, height=30)
         button_ok_advanced.unbind_default_active()
 
-        button_cancel_advanced = DButton(
+        button_cancel_advanced = DAButton(
             window_advanced_settings, text='取消', command=close_advanced_settings,
         )
         button_cancel_advanced.place(x=800, y=515, width=80, height=30)
@@ -3770,7 +3770,7 @@ class Main():
                 entry_background_color.insert(0, hex_color.upper())
                 update_swatch()
 
-        button_pick_color = DButton(window_background_settings, text='取色', command=pick_color)
+        button_pick_color = DAButton(window_background_settings, text='取色', command=pick_color)
         button_pick_color.place(x=360, y=20, width=60, height=30)
 
         tk.Label(
@@ -3803,7 +3803,7 @@ class Main():
                 entry_background_file.delete(0, 'end')
                 entry_background_file.insert(0, path)
 
-        button_open_browse_file_dialog = DButton(
+        button_open_browse_file_dialog = DAButton(
             window_background_settings, text='浏览', command=browse_file,
         )
         button_open_browse_file_dialog.place(x=560, y=120, width=60, height=30)
@@ -3879,12 +3879,12 @@ class Main():
                 return
             close_background_settings()
 
-        button_ok = DButton(
+        button_ok = DAButton(
             window_background_settings, text='确定', default='active', command=save_and_close,
         )
         button_ok.place(x=520, y=270, width=80, height=30)
         button_ok.unbind_default_active()
-        button_cancel = DButton(
+        button_cancel = DAButton(
             window_background_settings, text='取消', command=close_background_settings,
         )
         button_cancel.place(x=620, y=270, width=80, height=30)
@@ -3970,7 +3970,7 @@ class Main():
         button_qq=tk.Label(self.about_window,text='865302820',bg=WINDOWBG,fg=SECONDARYTEXTFG,anchor='w')
         button_qq.place(x=150,y=480,height=30)
 
-        button_close_about=DButton(self.about_window,text='关闭',default='active',command=close_about_window)
+        button_close_about=DAButton(self.about_window,text='关闭',default='active',command=close_about_window)
         button_close_about.place(x=700,y=520,width=80,height=30)
 
         SetDarkTitleBar(self.about_window)
